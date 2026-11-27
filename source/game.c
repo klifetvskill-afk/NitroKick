@@ -1,0 +1,753 @@
+// NitroKick - Spiellogik
+#include "game.h"
+#include <string.h>
+
+const MapDef g_maps[NUM_MAPS] = {
+	{ "Stadion", "Klassische Arena bei Tag",
+	  24, 16, 6.5f, 4.5f, 5, 22, 17, 1.0f,
+	  0x6FBEF0, 0xD6EEFF, 0x3E9B4A, 0x358A41, 0x3A5578, 0x6F93C4, 0xE8EEF7, 0xF4F8FF, 0 },
+	{ "Neon-City", "Kleine Arena, schnelle Tore",
+	  20, 15, 6.5f, 4.5f, 6, 22, 17, 1.0f,
+	  0x120A2E, 0x4A1868, 0x1A1530, 0x231B40, 0x150F28, 0xFF2E9A, 0x29E6FF, 0x29E6FF, 1 },
+	{ "Wuestenarena", "Riesig und weit",
+	  28, 16, 7.0f, 4.5f, 5, 22, 17, 1.0f,
+	  0xF0A060, 0xFFE2A8, 0xD9B26F, 0xCBA25E, 0x8A5A33, 0xC47A3C, 0xFFF0D0, 0xFFF6E0, 2 },
+	{ "Eispalast", "Spiegelglatter Boden",
+	  24, 16, 6.5f, 4.5f, 5, 22, 17, 0.3f,
+	  0x9FD8FF, 0xF2FBFF, 0xD2EEFC, 0xBCE2F6, 0x4F82AD, 0x9FD3F5, 0xFFFFFF, 0x3A7BD5, 3 },
+	{ "Orbit", "Geringe Schwerkraft im All",
+	  24, 18, 7.0f, 4.5f, 6, 12, 8.5f, 1.0f,
+	  0x04050C, 0x161A40, 0x3A3F55, 0x31354A, 0x1C2033, 0x7A5CFF, 0xB9A8FF, 0xB9A8FF, 4 },
+};
+
+unsigned game_rand(unsigned* s) {
+	*s = *s * 1664525u + 1013904223u;
+	return *s >> 8;
+}
+float game_randf(unsigned* s) { return (game_rand(s) & 0xFFFF) / 65535.0f; }
+
+CarStyle game_random_style(unsigned* rng) {
+	CarStyle st;
+	st.body = game_rand(rng) % NUM_BODIES;
+	st.paint = game_rand(rng) % NUM_PAINTS;
+	st.accent = game_rand(rng) % NUM_ACCENTS;
+	st.wheel = game_rand(rng) % NUM_WHEELS;
+	st.topper = game_rand(rng) % NUM_TOPPERS;
+	st.trail = game_rand(rng) % NUM_TRAILS;
+	return st;
+}
+
+V2 car_forward(const Car* c) { return v2ang(c->ang); }
+V2 car_up(const Car* c) { return v2scale(v2perp(v2ang(c->ang)), (float)c->face); }
+
+// ---------------------------------------------------------------- Arena
+static void addSeg(Seg* segs, int* n, V2 a, V2 b) {
+	if (*n >= MAX_SEGS) return;
+	Seg* s = &segs[(*n)++];
+	s->a = a; s->b = b;
+	V2 d = v2sub(b, a);
+	s->len = v2len(d);
+	s->d = v2scale(d, 1.0f / s->len);
+	s->n = v2perp(s->d); // Innenseite liegt links (gegen den Uhrzeigersinn)
+}
+static void addArc(Seg* segs, int* n, V2 c, float r, float a0, float a1, int steps) {
+	for (int i = 0; i < steps; i++) {
+		float t0 = a0 + (a1 - a0) * i / steps, t1 = a0 + (a1 - a0) * (i + 1) / steps;
+		addSeg(segs, n, v2(c.x + r * cosf(t0), c.y + r * sinf(t0)), v2(c.x + r * cosf(t1), c.y + r * sinf(t1)));
+	}
+}
+
+void game_build_arena(const MapDef* m, Seg* segs, int* nsegs) {
+	float W = m->W, H = m->H, GH = m->GH, GD = m->GD, R = m->R;
+	*nsegs = 0;
+	const float RF = GOAL_RF, RR = GOAL_RR; // Rundungen im Tor (unten / oben)
+	addSeg(segs, nsegs, v2(-W - GD + RF, 0), v2(W + GD - RF, 0));        // Boden
+	addArc(segs, nsegs, v2(W + GD - RF, RF), RF, -PI / 2, 0, 4);         // Torecke unten rechts
+	addSeg(segs, nsegs, v2(W + GD, RF), v2(W + GD, GH - RR));            // Rueckwand Tor rechts
+	addArc(segs, nsegs, v2(W + GD - RR, GH - RR), RR, 0, PI / 2, 3);     // Torecke oben rechts
+	addSeg(segs, nsegs, v2(W + GD - RR, GH), v2(W, GH));                 // Tordach rechts
+	addSeg(segs, nsegs, v2(W, GH), v2(W, H - R));                        // Wand rechts
+	addArc(segs, nsegs, v2(W - R, H - R), R, 0, PI / 2, 8);              // Ecke oben rechts
+	addSeg(segs, nsegs, v2(W - R, H), v2(-W + R, H));                    // Decke
+	addArc(segs, nsegs, v2(-W + R, H - R), R, PI / 2, PI, 8);            // Ecke oben links
+	addSeg(segs, nsegs, v2(-W, H - R), v2(-W, GH));                      // Wand links
+	addSeg(segs, nsegs, v2(-W, GH), v2(-W - GD + RR, GH));               // Tordach links
+	addArc(segs, nsegs, v2(-W - GD + RR, GH - RR), RR, PI / 2, PI, 3);   // Torecke oben links
+	addSeg(segs, nsegs, v2(-W - GD, GH - RR), v2(-W - GD, RF));          // Rueckwand Tor links
+	addArc(segs, nsegs, v2(-W - GD + RF, RF), RF, PI, PI * 1.5f, 4);     // Torecke unten links
+	// An konvexen Ecken duerfen Kontaktpunkte etwas ueber das Segment hinausragen,
+	// an einspringenden Ecken (Torlatte) nicht.
+	int n = *nsegs;
+	for (int i = 0; i < n; i++) {
+		Seg* s = &segs[i];
+		Seg* pv = &segs[(i + n - 1) % n];
+		Seg* nx = &segs[(i + 1) % n];
+		float cPrev = pv->d.x * s->d.y - pv->d.y * s->d.x;
+		float cNext = s->d.x * nx->d.y - s->d.y * nx->d.x;
+		s->tA = cPrev >= -1e-4f ? -0.25f : 0.05f;
+		s->tB = s->len + (cNext >= -1e-4f ? 0.25f : -0.05f);
+	}
+}
+
+// ---------------------------------------------------------------- Partikel
+static void spawnParticle(Game* g, V3 p, V3 v, float life, float size, unsigned color) {
+	for (int i = 0; i < MAX_PARTICLES; i++) {
+		Particle* q = &g->parts[i];
+		if (!q->active) {
+			q->active = 1; q->pos = p; q->vel = v; q->life = q->maxLife = life;
+			q->size = size; q->color = color;
+			return;
+		}
+	}
+}
+
+// Farbpaletten (auch von Szene und Menue genutzt)
+const unsigned g_paintBlue[NUM_PAINTS] = { 0x2F7BFF, 0x1E4FD8, 0x3FB6FF, 0x5A5CFF, 0x22C7B8, 0x16307A };
+const unsigned g_paintOrange[NUM_PAINTS] = { 0xFF8A1E, 0xFF5A1E, 0xFFB01E, 0xFF3D6B, 0xE8C21A, 0xA8420F };
+const unsigned g_accentColors[NUM_ACCENTS] = {
+	0xF4F4F4, 0x26262C, 0xE53935, 0xFFD23F, 0x43C35B, 0x2FD8E8,
+	0x8E5CFF, 0xFF6FB5, 0xA9B2BD, 0xD9A52B, 0xB6FF3A, 0x1D2F6F };
+const unsigned g_trailColors[NUM_TRAILS] = {
+	0xFFB43C, 0x3CC8FF, 0xFF4FD8, 0x7CFF5A, 0xFFFFFF, 0xFF3B3B, 0xB06BFF, 0xFFE94A };
+const unsigned g_rimColors[NUM_WHEELS] = { 0xC8CCD2, 0xF2C14E, 0x3A3A44, 0x29E6FF };
+#define trailColors g_trailColors
+
+static void explode(Game* g, V2 at, unsigned c1, unsigned c2, int n, float speed) {
+	for (int i = 0; i < n; i++) {
+		float a = game_randf(&g->rng) * 2 * PI, b = (game_randf(&g->rng) - 0.5f) * PI;
+		float s = speed * (0.4f + 0.6f * game_randf(&g->rng));
+		V3 v = v3(cosf(a) * cosf(b) * s, sinf(b) * s + speed * 0.3f, sinf(a) * cosf(b) * s);
+		spawnParticle(g, v3(at.x, at.y, 0), v, 0.6f + game_randf(&g->rng) * 0.9f,
+		              0.25f + game_randf(&g->rng) * 0.35f, (i & 1) ? c1 : c2);
+	}
+}
+
+static void updateParticles(Game* g, float dt) {
+	for (int i = 0; i < MAX_PARTICLES; i++) {
+		Particle* q = &g->parts[i];
+		if (!q->active) continue;
+		q->life -= dt;
+		if (q->life <= 0) { q->active = 0; continue; }
+		q->vel.y -= 6 * dt;
+		q->vel = v3scale(q->vel, 1 - 1.5f * dt);
+		q->pos = v3add(q->pos, v3scale(q->vel, dt));
+	}
+}
+
+// ---------------------------------------------------------------- Setup
+void game_init(Game* g, const MatchSetup* s) {
+	memset(g, 0, sizeof(*g));
+	g->setup = *s;
+	g->map = g_maps[s->mapIndex % NUM_MAPS];
+	g->rng = 0x1234567u + s->mapIndex * 77 + s->teamSize * 13;
+	game_build_arena(&g->map, g->segs, &g->nsegs);
+	g->ncars = s->teamSize * 2;
+	static const float skillByDiff[3] = { 0.25f, 0.6f, 0.95f };
+	for (int i = 0; i < g->ncars; i++) {
+		Car* c = &g->cars[i];
+		c->team = i % 2;
+		c->human = (i == 0);
+		c->skill = skillByDiff[s->difficulty % 3];
+		if (c->team == 0 && !c->human) c->skill = 0.6f;   // Mitspieler-Bots: solide
+		c->style = c->human ? s->playerStyle : game_random_style(&g->rng);
+		c->botRole = i / 2; // 0 = Angreifer
+	}
+	float W = g->map.W;
+	g->npads = 0;
+	float px[5] = { -(W - 4), -W * 0.45f, 0, W * 0.45f, W - 4 };
+	for (int i = 0; i < 5; i++) {
+		Pad* p = &g->pads[g->npads++];
+		p->x = px[i]; p->big = (i == 0 || i == 4); p->timer = 0;
+	}
+	g->timeLeft = s->minutes * 60.0f;
+	game_kickoff(g);
+}
+
+void game_kickoff(Game* g) {
+	static const float spawnX[3] = { 9, 15, 20 };
+	int idx[2] = { 0, 0 };
+	for (int i = 0; i < g->ncars; i++) {
+		Car* c = &g->cars[i];
+		int k = idx[c->team]++;
+		float side = c->team == 0 ? -1.0f : 1.0f;
+		float sx = spawnX[k] * g->map.W / 24.0f;
+		c->pos = v2(side * sx, CAR_HH + 0.02f);
+		c->vel = v2(0, 0);
+		c->face = c->team == 0 ? 1 : -1;
+		c->ang = c->team == 0 ? 0 : PI;
+		c->angVel = 0;
+		c->grounded = 1; c->groundN = v2(0, 1);
+		c->boost = 33;
+		c->jumps = 0; c->dodgeTimer = 0; c->noGround = 0;
+		c->driveSign = 0; c->turnAnim = 0; c->rollAnim = 0;
+		c->touchTimer = 0; c->boosting = 0;
+		c->botRole = k;
+		c->botThink = 0.05f + game_randf(&g->rng) * (0.45f - 0.3f * c->skill); // Reaktionszeit beim Anstoss
+	}
+	g->ball.pos = v2(0, BALL_R + 0.01f);
+	g->ball.vel = v2(0, 0);
+	g->ball.rot = 0;
+	g->ball.lastTouch = -1;
+	g->ball.lastTouchTeam = -1;
+	g->ball.hidden = 0;
+	for (int i = 0; i < g->npads; i++) g->pads[i].timer = 0;
+	g->state = ST_COUNTDOWN;
+	g->stateTimer = 3.0f;
+	g->lastCount = 4;
+}
+
+// ---------------------------------------------------------------- Kollision Welt
+static void ballWorld(Game* g, Ball* b) {
+	for (int it = 0; it < 2; it++) {
+		for (int i = 0; i < g->nsegs; i++) {
+			Seg* s = &g->segs[i];
+			V2 ap = v2sub(b->pos, s->a);
+			float t = clampf(v2dot(ap, s->d), 0, s->len);
+			V2 q = v2mad(s->a, s->d, t);
+			V2 d = v2sub(b->pos, q);
+			float dist = v2len(d);
+			float sd = v2dot(ap, s->n);
+			V2 n;
+			if (sd < 0 && t > 0 && t < s->len) { n = s->n; dist = sd; } // Mittelpunkt ist durchgerutscht
+			else if (dist < BALL_R) n = dist > 1e-4f ? v2scale(d, 1.0f / dist) : s->n;
+			else continue;
+			if (dist >= BALL_R) continue;
+			b->pos = v2mad(b->pos, n, BALL_R - dist);
+			float vn = v2dot(b->vel, n);
+			if (vn < 0) {
+				V2 vt = v2mad(b->vel, n, -vn);
+				float e = vn < -3 ? 0.62f : 0.0f;
+				b->vel = v2add(v2scale(vt, vn < -3 ? 0.96f : 1.0f), v2scale(n, -vn * e));
+				if (vn < -6) { g->events |= EV_WALL; g->eventPos = b->pos; }
+			}
+		}
+	}
+}
+
+static void carWorld(Game* g, Car* c) {
+	V2 f = car_forward(c), u = car_up(c);
+	static const float pts[10][2] = {
+		{ 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 }, { 0, 1 }, { 0, -1 }, { 1, 0 }, { -1, 0 }, { 0.5f, -1 }, { -0.5f, -1 }
+	};
+	c->touching = 0;
+	V2 touchSum = v2(0, 0);
+	for (int it = 0; it < 2; it++) {
+		for (int i = 0; i < g->nsegs; i++) {
+			Seg* s = &g->segs[i];
+			float best = 0;
+			for (int k = 0; k < 10; k++) {
+				V2 p = v2add(c->pos, v2add(v2scale(f, pts[k][0] * CAR_HL), v2scale(u, pts[k][1] * CAR_HH)));
+				V2 ap = v2sub(p, s->a);
+				float t = v2dot(ap, s->d);
+				if (t < s->tA || t > s->tB) continue;
+				float sd = v2dot(ap, s->n);
+				if (sd < 0 && sd > -1.6f && -sd > best) best = -sd;
+			}
+			if (best > 0) {
+				c->pos = v2mad(c->pos, s->n, best);
+				float vn = v2dot(c->vel, s->n);
+				if (vn < 0) c->vel = v2mad(c->vel, s->n, -vn * 1.05f);
+				c->touching = 1;
+				touchSum = v2add(touchSum, s->n);
+			}
+			// Kanten (z.B. Latte) duerfen nicht ins Auto ragen
+			for (int e = 0; e < 2; e++) {
+				V2 q = e ? s->b : s->a;
+				V2 rel = v2sub(q, c->pos);
+				float lx = v2dot(rel, f), ly = v2dot(rel, u);
+				if (fabsf(lx) < CAR_HL && fabsf(ly) < CAR_HH) {
+					float px = CAR_HL - fabsf(lx), py = CAR_HH - fabsf(ly);
+					V2 push = px < py ? v2scale(f, -signf(lx) * px) : v2scale(u, -signf(ly) * py);
+					c->pos = v2add(c->pos, push);
+					V2 pn = v2norm(push);
+					float vn = v2dot(c->vel, pn);
+					if (vn < 0) c->vel = v2mad(c->vel, pn, -vn);
+				}
+			}
+		}
+	}
+	if (c->touching) c->touchN = v2norm(touchSum);
+}
+
+static void carGroundCheck(Game* g, Car* c, float dt) {
+	if (c->noGround > 0) { c->grounded = 0; return; }
+	V2 f = car_forward(c), u = car_up(c);
+	V2 nsum = v2(0, 0);
+	int hits = 0;
+	for (int w = 0; w < 2; w++) {
+		V2 p = v2add(c->pos, v2add(v2scale(f, (w ? 0.85f : -0.85f) * CAR_HL), v2scale(u, -CAR_HH)));
+		for (int i = 0; i < g->nsegs; i++) {
+			Seg* s = &g->segs[i];
+			V2 ap = v2sub(p, s->a);
+			float t = v2dot(ap, s->d);
+			if (t < s->tA || t > s->tB) continue;
+			float sd = v2dot(ap, s->n);
+			if (sd < 0.2f && sd > -0.8f) { nsum = v2add(nsum, s->n); hits++; }
+		}
+	}
+	if (hits) {
+		V2 n = v2norm(nsum);
+		if (v2dot(u, n) > 0.55f) {
+			if (!c->grounded) { c->dodgeTimer = 0; c->angVel = 0; }
+			c->grounded = 1;
+			c->groundN = n;
+			c->jumps = 0;
+			// an Oberflaeche ausrichten
+			V2 tf = v2scale(v2(n.y, -n.x), (float)c->face);
+			float target = atan2f(tf.y, tf.x);
+			float da = wrapAngle(target - c->ang);
+			c->ang += da * clampf(dt * 40, 0, 1);
+			// Radkontakt: an der Flaeche "kleben" und Schwung durch Kurven mitnehmen
+			float vn = v2dot(c->vel, n);
+			V2 vt = v2mad(c->vel, n, -vn);
+			float tSpeed = v2len(vt);
+			if (vn > -12 && vn < 4 && (n.y > -0.45f || tSpeed > 13) && tSpeed > 0.5f) {
+				float sp = v2len(c->vel);
+				c->vel = v2scale(vt, sp / tSpeed);
+			}
+			return;
+		}
+	}
+	c->grounded = 0;
+}
+
+// ---------------------------------------------------------------- Steuerung
+static void carControl(Game* g, Car* c, float dt) {
+	Input* in = &c->in;
+	V2 f = car_forward(c), u = car_up(c);
+	V2 stick = v2(in->sx, in->sy);
+	float smag = v2len(stick);
+	float grip = g->map.grip;
+	float gravity = g->map.gravity;
+
+	if (c->turnAnim > 0) c->turnAnim = fmaxf(0, c->turnAnim - dt * 5);
+	if (c->rollAnim > 0) c->rollAnim = fmaxf(0, c->rollAnim - dt * 4);
+	if (c->noGround > 0) c->noGround -= dt;
+	if (c->jumps > 0) c->jumpTimer += dt;
+
+	// Sprung / Doppelsprung / Flip
+	if (in->jumpPressed) {
+		if (c->grounded) {
+			c->vel = v2mad(c->vel, u, 9.5f);
+			c->pos = v2mad(c->pos, u, 0.06f);
+			c->grounded = 0; c->noGround = 0.12f;
+			c->jumps = 1; c->jumpTimer = 0;
+			g->events |= EV_JUMP; g->eventPos = c->pos;
+		} else if (c->jumps == 1 && c->jumpTimer < 1.5f) {
+			c->jumps = 2;
+			V2 dir = v2norm(stick);
+			if (smag > 0.4f && fabsf(dir.x) > 0.3f) {
+				c->vel.x += dir.x * 12.5f;
+				c->vel.y = c->vel.y * 0.35f + dir.y * 6.0f + 1.5f;
+				c->dodgeTimer = 0.55f;
+				c->angVel = (dir.x > 0 ? -1.0f : 1.0f) * 2 * PI / 0.55f;
+				g->events |= EV_DODGE; g->eventPos = c->pos;
+			} else {
+				c->vel = v2mad(c->vel, u, 7.5f);
+				g->events |= EV_JUMP; g->eventPos = c->pos;
+			}
+		} else if (!c->grounded && c->touching && c->touchTimer > 0.15f) {
+			// Auf dem Dach gelandet -> aufrichten
+			c->vel = v2mad(c->vel, c->touchN, 7.0f);
+			c->noGround = 0.1f;
+			V2 tf = v2scale(v2(c->touchN.y, -c->touchN.x), (float)c->face);
+			c->ang = atan2f(tf.y, tf.x);
+			c->rollAnim = 1;
+		}
+	}
+	if (in->rollPressed && !c->grounded) {
+		c->face = -c->face;
+		c->rollAnim = 1;
+	}
+
+	// automatisches Aufrichten, wenn man festliegt
+	if (!c->grounded && c->touching && v2len(c->vel) < 2.0f) {
+		c->touchTimer += dt;
+		if (c->touchTimer > 0.9f) {
+			V2 tf = v2scale(v2(c->touchN.y, -c->touchN.x), (float)c->face);
+			c->ang = atan2f(tf.y, tf.x);
+			c->vel = v2mad(c->vel, c->touchN, 4.0f);
+			c->noGround = 0.08f;
+			c->rollAnim = 1;
+			c->touchTimer = 0;
+		}
+	} else if (c->grounded || !c->touching) c->touchTimer = 0;
+
+	// Boost
+	c->boosting = 0;
+	if (in->boost && c->boost > 0) {
+		c->boosting = 1;
+		c->vel = v2mad(c->vel, f, 30.0f * dt);
+		c->boost -= 33.0f * dt;
+		if (c->boost < 0) c->boost = 0;
+	}
+	if (c->boostFx < c->boosting) c->boostFx = fminf(1, c->boostFx + dt * 8);
+	else c->boostFx = fmaxf(0, c->boostFx - dt * 6);
+
+	if (c->grounded) {
+		// "Gas einrasten": Richtung bleibt, solange der Stick gehalten wird
+		if (smag > 0.35f) {
+			V2 sn = v2scale(stick, 1.0f / smag);
+			if (c->driveSign == 0) {
+				float dp = v2dot(sn, f);
+				if (fabsf(dp) > 0.3f) { c->driveSign = dp > 0 ? 1 : -1; c->latchStick = sn; }
+			} else if (v2dot(sn, c->latchStick) < -0.3f) {
+				c->driveSign = -c->driveSign; c->latchStick = sn;
+			}
+		} else c->driveSign = 0;
+
+		float fwdSpeed = v2dot(c->vel, f);
+		if (c->driveSign < 0) {
+			if (fwdSpeed > 2.5f) c->vel = v2mad(c->vel, f, -38.0f * grip * dt);
+			else {
+				// wenden
+				c->face = -c->face;
+				c->ang = wrapAngle(c->ang + PI);
+				c->driveSign = 1;
+				c->turnAnim = 1;
+				c->vel = v2mad(c->vel, f, -fwdSpeed); // Restgeschwindigkeit entlang f aufheben
+			}
+		} else if (c->driveSign > 0) {
+			float maxDrive = 14.0f;
+			if (fwdSpeed < maxDrive) c->vel = v2mad(c->vel, f, (fwdSpeed < 0 ? 40.0f : 24.0f) * (0.4f + 0.6f * grip) * dt);
+		} else {
+			float vn = v2dot(c->vel, c->groundN);
+			V2 vt = v2mad(c->vel, c->groundN, -vn);
+			float k = clampf(1 - 3.5f * grip * dt, 0, 1);
+			c->vel = v2add(v2scale(vt, k), v2scale(c->groundN, vn));
+		}
+		// seitliches Rutschen abbauen (Rad-Grip)
+		float vn = v2dot(c->vel, c->groundN);
+		if (vn < 0) c->vel = v2mad(c->vel, c->groundN, -vn);
+		// Klebekraft an Waenden
+		if (c->groundN.y < 0.7f) c->vel = v2mad(c->vel, c->groundN, -9.0f * dt);
+		c->angVel = 0;
+	} else {
+		c->driveSign = 0;
+		if (c->dodgeTimer > 0) {
+			c->dodgeTimer -= dt;
+			if (c->dodgeTimer <= 0) c->angVel *= 0.15f;
+		} else {
+			float target = -in->sx * 5.5f;
+			if (fabsf(in->sx) < 0.15f) target = 0;
+			c->angVel += (target - c->angVel) * clampf(dt * 10, 0, 1);
+		}
+	}
+
+	c->vel.y -= gravity * dt;
+	float sp = v2len(c->vel);
+	if (sp > 26.0f) c->vel = v2scale(c->vel, 26.0f / sp);
+	c->wheelRot += v2dot(c->vel, f) * dt / 0.32f;
+}
+
+// ---------------------------------------------------------------- Auto vs Ball / Auto
+static void carBall(Game* g, int ci) {
+	Car* c = &g->cars[ci];
+	Ball* b = &g->ball;
+	V2 f = car_forward(c), u = car_up(c);
+	V2 rel = v2sub(b->pos, c->pos);
+	float lx = v2dot(rel, f), ly = v2dot(rel, u);
+	float cx = clampf(lx, -CAR_HL, CAR_HL), cy = clampf(ly, -CAR_HH, CAR_HH);
+	V2 q = v2add(c->pos, v2add(v2scale(f, cx), v2scale(u, cy)));
+	V2 d = v2sub(b->pos, q);
+	float dist = v2len(d);
+	if (dist >= BALL_R) return;
+	V2 n = dist > 1e-4f ? v2scale(d, 1.0f / dist) : u;
+	float pen = BALL_R - dist;
+	b->pos = v2mad(b->pos, n, pen * 0.85f);
+	c->pos = v2mad(c->pos, n, -pen * 0.15f);
+	V2 vr = v2sub(b->vel, c->vel);
+	float vn = v2dot(vr, n);
+	if (vn < 0) {
+		b->vel = v2mad(b->vel, n, -vn * 1.5f);
+		float carN = fmaxf(0, v2dot(c->vel, n));
+		float extra = 1.5f + carN * 0.3f + (c->dodgeTimer > 0 ? 10.0f : 0.0f);
+		b->vel = v2mad(b->vel, n, extra);
+		c->vel = v2mad(c->vel, n, vn * 0.12f);
+		float sp = v2len(b->vel);
+		if (sp > 40) b->vel = v2scale(b->vel, 40 / sp);
+		float strength = -vn + extra;
+		if (strength > 3) {
+			g->events |= strength > 16 ? EV_BIGHIT : EV_HIT;
+			g->eventPos = q;
+			g->hitStrength = strength;
+			if (strength > 16) g->shake = fmaxf(g->shake, 0.25f);
+			for (int i = 0; i < (int)(strength * 0.6f) && i < 14; i++) {
+				float a = game_randf(&g->rng) * 2 * PI;
+				spawnParticle(g, v3(q.x, q.y, (game_randf(&g->rng) - 0.5f) * 1.5f),
+				              v3(cosf(a) * 6 + n.x * 4, sinf(a) * 6 + n.y * 4, (game_randf(&g->rng) - 0.5f) * 6),
+				              0.35f, 0.18f, 0xFFF3C0);
+			}
+		}
+		// Statistik: Schuss aufs Tor?
+		float attackX = c->team == 0 ? 1.0f : -1.0f;
+		if (b->vel.x * attackX > 12 && b->lastTouch != ci) c->shots++;
+		b->lastTouch = ci;
+		b->lastTouchTeam = c->team;
+	}
+}
+
+static void carCar(Game* g, int i, int j) {
+	Car* a = &g->cars[i];
+	Car* b = &g->cars[j];
+	V2 d = v2sub(b->pos, a->pos);
+	float dist = v2len(d);
+	const float R = 1.15f;
+	if (dist >= 2 * R || dist < 1e-4f) return;
+	V2 n = v2scale(d, 1.0f / dist);
+	float pen = 2 * R - dist;
+	a->pos = v2mad(a->pos, n, -pen * 0.5f);
+	b->pos = v2mad(b->pos, n, pen * 0.5f);
+	float vn = v2dot(v2sub(b->vel, a->vel), n);
+	if (vn < 0) {
+		float jimp = -vn * 0.65f;
+		a->vel = v2mad(a->vel, n, -jimp);
+		b->vel = v2mad(b->vel, n, jimp);
+	}
+}
+
+// ---------------------------------------------------------------- KI
+static float predictBallX(Game* g, float t) {
+	return g->ball.pos.x + g->ball.vel.x * t;
+}
+
+static void botThink(Game* g, Car* c, float dt) {
+	Input* in = &c->in;
+	memset(in, 0, sizeof(*in));
+	if (g->state != ST_PLAY) return;
+	if (c->botThink > 0) { c->botThink -= dt; return; }
+	Ball* b = &g->ball;
+	float W = g->map.W;
+	float att = c->team == 0 ? 1.0f : -1.0f;   // Angriffsrichtung
+	float ownGoal = -att * W;
+	float sk = c->skill;
+
+	// Rollen: der Bot, der am besten zum Ball steht, greift an
+	int myIdx = (int)(c - g->cars);
+	float bestScore = 1e9f; int best = myIdx;
+	for (int i = 0; i < g->ncars; i++) {
+		Car* o = &g->cars[i];
+		if (o->team != c->team) continue;
+		float dx = fabsf(o->pos.x - b->pos.x);
+		float wrongSide = ((o->pos.x - b->pos.x) * att > 0) ? 8.0f : 0.0f;
+		float sc = dx + wrongSide + (o->human ? -2.0f : 0.0f);
+		if (sc < bestScore) { bestScore = sc; best = i; }
+	}
+	int attacker = (best == myIdx);
+	float danger = (b->pos.x - ownGoal) * att; // Abstand Ball zu eigenem Tor
+	if (danger < 9 && fabsf(c->pos.x - b->pos.x) < 14) attacker = 1;
+
+	float t = clampf(fabsf(b->pos.x - c->pos.x) / 16.0f, 0, 0.9f);
+	float bx = predictBallX(g, t * (0.4f + 0.6f * sk));
+	bx = clampf(bx, -W - 2, W + 2);
+	V2 target;
+	int wrongSide = (c->pos.x - b->pos.x) * att > -0.5f;
+
+	if (attacker) {
+		if (wrongSide && danger > 4) {
+			// zurueck hinter den Ball - ueber den Ball springen, wenn er im Weg liegt
+			target = v2(b->pos.x - att * 7, 0);
+			float dx = (b->pos.x - c->pos.x);
+			if (c->grounded && fabsf(dx) < 4.5f && b->pos.y < 3.5f && (dx * (target.x - c->pos.x) > 0)) {
+				in->jumpPressed = 1; c->botJumpHold = 0.15f;
+			}
+		} else {
+			target = v2(bx - att * (BALL_R + 0.6f), 0);
+		}
+	} else {
+		float homeX = ownGoal + att * (6 + 4 * (c->botRole - 1));
+		target = v2(homeX, 0);
+		if (wrongSide) target.x = fminf(target.x * att, (b->pos.x - att * 6) * att) * att;
+	}
+
+	float dx = target.x - c->pos.x;
+	if (c->grounded) {
+		if (c->groundN.y < 0.6f) {
+			in->sy = -1; // von der Wand herunter
+			if (fabsf(c->groundN.x) > 0.8f && c->pos.y > 5 && sk > 0.4f) in->jumpPressed = 1;
+		} else if (fabsf(dx) > 0.5f) in->sx = dx > 0 ? 1.0f : -1.0f;
+		else if (!attacker) {
+			// in Richtung Ball schauen
+			V2 fw = car_forward(c);
+			if (fw.x * (b->pos.x - c->pos.x) < 0) in->sx = (b->pos.x - c->pos.x) > 0 ? 0.5f : -0.5f;
+		}
+		// Boost
+		V2 fw = car_forward(c);
+		if (sk > 0.4f && fabsf(dx) > 7 && fw.x * dx > 0 && c->boost > 10 && c->groundN.y > 0.9f) in->boost = 1;
+		if (attacker && fabsf(b->pos.x) < 0.5f && v2len(b->vel) < 0.5f && c->boost > 0) in->boost = 1; // Anstoss
+
+		// Schuss / Sprung zum Ball
+		float bdx = b->pos.x - c->pos.x;
+		float bdy = b->pos.y - c->pos.y;
+		if (attacker && !wrongSide && bdx * att > 0) {
+			float reach = 2.2f + fabsf(c->vel.x) * 0.18f;
+			if (fabsf(bdx) < reach && bdy > 1.6f && bdy < 5.5f && game_randf(&g->rng) < 0.25f + sk * 0.6f) {
+				in->jumpPressed = 1; c->botJumpHold = 0.2f;
+				c->botWantDodge = (bdy < 3.5f && sk > 0.4f);
+			} else if (fabsf(bdx) < 3.0f && bdy < 1.6f && sk > 0.45f && game_randf(&g->rng) < 0.08f + 0.1f * sk) {
+				in->jumpPressed = 1; c->botWantDodge = 1;
+			}
+			// Luftangriff
+			if (sk > 0.8f && bdy > 5 && bdy < 11 && fabsf(bdx) < 7 && c->boost > 30 && fabsf(b->vel.y) < 8) {
+				in->jumpPressed = 1; c->botAerial = 1.6f;
+			}
+		}
+	} else {
+		V2 fw = car_forward(c);
+		if (c->botAerial > 0 && c->boost > 0) {
+			c->botAerial -= dt;
+			V2 to = v2norm(v2sub(v2mad(b->pos, b->vel, 0.15f), c->pos));
+			float err = wrapAngle(atan2f(to.y, to.x) - c->ang);
+			in->sx = clampf(-err * 2.5f, -1, 1);
+			if (fabsf(err) < 0.6f) in->boost = 1;
+			if (c->jumps == 1 && c->jumpTimer > 0.15f && c->jumpTimer < 0.3f) in->jumpPressed = 1;
+		} else {
+			c->botAerial = 0;
+			// zweiter Sprung als Flip Richtung Ball
+			if (c->botWantDodge && c->jumps == 1 && c->jumpTimer > 0.12f) {
+				V2 rel = v2sub(b->pos, c->pos);
+				if (v2len(rel) < 4.0f) {
+					in->sx = rel.x > 0 ? 1.0f : -1.0f;
+					in->sy = clampf(rel.y * 0.3f, -0.4f, 0.6f);
+					in->jumpPressed = 1;
+					c->botWantDodge = 0;
+				} else if (c->jumpTimer > 0.8f) c->botWantDodge = 0;
+			} else if (c->dodgeTimer <= 0) {
+				// aufrecht landen
+				V2 up = car_up(c);
+				float err = wrapAngle(atan2f(up.y, up.x) - PI / 2);
+				in->sx = clampf(err * 1.6f, -1, 1);
+				(void)fw;
+			}
+		}
+	}
+	// Ungenauigkeit fuer schwache Bots
+	if (sk < 0.5f && game_randf(&g->rng) < 0.04f) in->sx = 0;
+}
+
+// ---------------------------------------------------------------- Update
+static void physicsStep(Game* g, float dt) {
+	for (int i = 0; i < g->ncars; i++) {
+		Car* c = &g->cars[i];
+		carControl(g, c, dt);
+		c->pos = v2mad(c->pos, c->vel, dt);
+		c->ang = wrapAngle(c->ang + c->angVel * dt);
+		carWorld(g, c);
+		carGroundCheck(g, c, dt);
+		// pro Schritt nur einmal springen
+		c->in.jumpPressed = 0;
+		c->in.rollPressed = 0;
+	}
+	Ball* b = &g->ball;
+	if (!b->hidden) {
+		if (g->state == ST_COUNTDOWN) {
+			b->vel = v2(0, 0);
+		} else {
+			b->vel.y -= g->map.ballGravity * dt;
+			b->vel = v2scale(b->vel, 1 - 0.03f * dt);
+			b->pos = v2mad(b->pos, b->vel, dt);
+			ballWorld(g, b);
+			for (int i = 0; i < g->ncars; i++) carBall(g, i);
+			if (b->pos.y < BALL_R + 0.05f && fabsf(b->vel.y) < 1.0f) b->vel.x *= 1 - 0.25f * dt; // Rollreibung
+			b->rot -= b->vel.x * dt / BALL_R;
+		}
+	}
+	for (int i = 0; i < g->ncars; i++)
+		for (int j = i + 1; j < g->ncars; j++) carCar(g, i, j);
+}
+
+static void scoreGoal(Game* g, int team) {
+	g->score[team]++;
+	g->lastGoalTeam = team;
+	g->events |= EV_GOAL;
+	g->eventPos = g->ball.pos;
+	g->shake = 0.6f;
+	int lt = g->ball.lastTouch;
+	if (lt >= 0 && g->cars[lt].team == team) g->cars[lt].goals++;
+	unsigned c1 = team == 0 ? 0x3C8CFF : 0xFF8A1E;
+	explode(g, g->ball.pos, c1, 0xFFFFFF, 70, 14);
+	g->ball.hidden = 1;
+	g->state = ST_GOAL;
+	g->stateTimer = 3.0f;
+}
+
+void game_update(Game* g, float dt) {
+	g->events = 0;
+	g->gameTime += dt;
+	if (g->shake > 0) g->shake = fmaxf(0, g->shake - dt);
+
+	for (int i = 0; i < g->ncars; i++) {
+		Car* c = &g->cars[i];
+		if (!c->human) botThink(g, c, dt);
+		if (g->state == ST_COUNTDOWN || g->state == ST_END) {
+			memset(&c->in, 0, sizeof(c->in));
+		}
+	}
+
+	const int SUB = 2;
+	for (int s = 0; s < SUB; s++) physicsStep(g, dt / SUB);
+
+	// Boost-Pads und Boost-Partikel
+	for (int p = 0; p < g->npads; p++) {
+		Pad* pd = &g->pads[p];
+		if (pd->timer > 0) { pd->timer -= dt; continue; }
+		for (int i = 0; i < g->ncars; i++) {
+			Car* c = &g->cars[i];
+			if (fabsf(c->pos.x - pd->x) < 1.4f && c->pos.y < 1.8f && c->boost < 100) {
+				c->boost = fminf(100, c->boost + (pd->big ? 100 : 25));
+				pd->timer = pd->big ? 10 : 4;
+				if (c->human) g->events |= EV_PAD;
+				break;
+			}
+		}
+	}
+	for (int i = 0; i < g->ncars; i++) {
+		Car* c = &g->cars[i];
+		if (c->boosting) {
+			V2 f = car_forward(c);
+			V2 back = v2mad(c->pos, f, -CAR_HL - 0.2f);
+			for (int k = 0; k < 2; k++) {
+				float zz = (game_randf(&g->rng) - 0.5f) * 0.6f;
+				spawnParticle(g, v3(back.x, back.y, zz),
+				              v3(-f.x * 6 + c->vel.x * 0.3f + (game_randf(&g->rng) - 0.5f) * 2,
+				                 -f.y * 6 + c->vel.y * 0.3f + (game_randf(&g->rng) - 0.5f) * 2, 0),
+				              0.35f, 0.22f, trailColors[c->style.trail % NUM_TRAILS]);
+			}
+		}
+	}
+	updateParticles(g, dt);
+
+	switch (g->state) {
+	case ST_COUNTDOWN: {
+		g->stateTimer -= dt;
+		int cnt = (int)ceilf(g->stateTimer);
+		if (cnt != g->lastCount && cnt > 0) { g->lastCount = cnt; g->events |= EV_BEEP; }
+		if (g->stateTimer <= 0) { g->state = ST_PLAY; g->events |= EV_GO; g->stateTimer = 0; }
+	} break;
+	case ST_PLAY: {
+		if (g->stateTimer < 1) g->stateTimer += dt;
+		if (g->overtime) g->timeLeft += dt;
+		else {
+			g->timeLeft -= dt;
+			if (g->timeLeft <= 0) {
+				g->timeLeft = 0;
+				if (g->score[0] == g->score[1]) { g->overtime = 1; }
+				else { g->state = ST_END; g->events |= EV_END; break; }
+			}
+		}
+		float W = g->map.W;
+		if (g->ball.pos.x > W + BALL_R * 0.9f) scoreGoal(g, 0);
+		else if (g->ball.pos.x < -W - BALL_R * 0.9f) scoreGoal(g, 1);
+	} break;
+	case ST_GOAL:
+		g->stateTimer -= dt;
+		if (g->stateTimer <= 0) {
+			if (g->overtime || (g->timeLeft <= 0 && g->score[0] != g->score[1])) {
+				g->state = ST_END; g->events |= EV_END;
+			} else game_kickoff(g);
+		}
+		break;
+	case ST_END:
+		break;
+	}
+}
