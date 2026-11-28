@@ -401,6 +401,7 @@ static const char* const s_help[] = {
 	"L: Feind anvisieren (C-Stick: Ziel wechseln)",
 	"X: Tränenflasche     Y: Gegenstand   ZL/<>: wechseln",
 	"Steuerkreuz oben: Lumi um Rat fragen",
+	"Lichtschrein: Heilen, Stufe erhöhen, Reisen",
 	"Tod: Glut bleibt liegen - hol sie dir zurück!",
 };
 
