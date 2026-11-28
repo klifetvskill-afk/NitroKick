@@ -60,9 +60,9 @@ static void update(void) {
 	B.timer++;
 	float by = body_y();
 	if (B.phase < 3) {
-		boss_hurt(B.x, by - 22, 17);
-		boss_hurt(B.x, by + 8, 18);
-		hz_rect(B.x - 12, by - 30, 24, 70);
+		boss_hurt(B.x, by - 30, 21);
+		boss_hurt(B.x, by + 10, 22);
+		hz_rect(B.x - 15, by - 38, 30, 90);
 	} else {
 		B.y = lerpf(B.y, 80 + sinf(B.t * 0.03f) * 20, 0.05f);
 		B.x = lerpf(B.x, 260 + sinf(B.t * 0.013f) * 90, 0.02f);
@@ -193,44 +193,44 @@ static void draw_strings(float x, float y) {
 
 static void draw_head(float x, float y, float s, float rot) {
 	ink_push(); ink_translate(x, y); ink_scale(s, s); ink_rotate(rot);
-	uint32_t wood = col_mix(HEXC(0xf3d7b5), C_WHITE, boss_flash_mix());
-	/* hair: bun with a ribbon, side curls */
-	ink_circle(0, -19, 8, HEXC(0x2a1a14), 1.5f);
-	ink_stroke(-4, -23, 0, -17, 4, -23, 0.7f);
-	ink_tri(-3, -12, -11, -15, -10, -9, C_PINK, 1.0f); ink_tri(3, -12, 11, -15, 10, -9, C_PINK, 1.0f);
-	ink_ellipse(0, -2, 17.5f, 15.5f, HEXC(0x2a1a14), 1.6f);
-	ink_hose(-15, -2, -19, 6, -15, 12, 3.5f, HEXC(0x2a1a14), 0.8f);
-	ink_hose(15, -2, 19, 6, 15, 12, 3.5f, HEXC(0x2a1a14), 0.8f);
-	/* lacquered wooden face */
-	ink_ellipse(0, 1.5f, 14, 14, wood, 1.5f);
-	ink_stroke(-11, -6, -9, 0, -11, 6, 0.4f); ink_stroke(10, -8, 12, -1, 10, 7, 0.4f); /* wood grain */
-	ink_hose(-12, -6, -4, -12, 6, -10, 3, HEXC(0x2a1a14), 0); /* fringe */
-	/* painted cheeks */
-	ink_circle(-8, 6, 3.6f, col_alpha(C_PINK, 0.65f), 0); ink_circle(8, 6, 3.6f, col_alpha(C_PINK, 0.65f), 0);
-	ink_dot(-9, 5, 0.9f, col_alpha(C_WHITE, 0.8f)); ink_dot(7, 5, 0.9f, col_alpha(C_WHITE, 0.8f));
+	uint32_t wood = col_mix(HEXC(0xf6dcc0), C_WHITE, boss_flash_mix());
+	uint32_t hair = HEXC(0x2a1612);
+	/* hair: tall bun with a pink ribbon, bob that frames the face */
+	float bun[10] = { -7, -22, -4, -31, 4, -31, 7, -22, 0, -19 };
+	ink_blob(bun, 5, hair, 1.5f);
+	float rbL[8] = { 0, -21, -11, -27, -12, -17, -3, -18 }, rbR[8] = { 0, -21, 11, -27, 12, -17, 3, -18 };
+	ink_blob(rbL, 4, C_PINK, 1.0f); ink_blob(rbR, 4, C_PINK, 1.0f); ink_circle(0, -20.5f, 2.2f, col_mix(C_PINK, C_INK, 0.2f), 0.8f);
+	float bob[16] = { -16, -12, -8, -20, 8, -20, 16, -12, 19, 4, 14, 14, -14, 14, -19, 4 };
+	ink_blob(bob, 8, hair, 1.6f);
+	/* porcelain/wood face, heart-shaped */
+	float face[14] = { -12, -8, -5, -13, 5, -13, 12, -8, 12, 4, 5, 14, -5, 14 };
+	ink_blob(face, 7, wood, 1.5f);
+	float fr[10] = { -13, -6, -6, -13, 2, -12, 9, -14, 13, -9 };
+	ink_blob(fr, 5, hair, 0); /* fringe */
+	ink_circle(-7.5f, 5.5f, 3.4f, col_alpha(C_PINK, 0.6f), 0); ink_circle(7.5f, 5.5f, 3.4f, col_alpha(C_PINK, 0.6f), 0);
 	float lx = clampf((player_cx() - x) / 150, -1, 1);
 	int closed = B.dying && B.deathT > 40;
-	if (closed) { ink_stroke(-9, -1, -6, 1, -3, -1, 1.3f); ink_stroke(3, -1, 6, 1, 9, -1, 1.3f); }
+	if (closed) { float c1[6] = { -9, -1, -5.5f, 1.5f, -2, -1 }, c2[6] = { 2, -1, 5.5f, 1.5f, 9, -1 }; ink_curve(c1, 3, 1.4f, 1, 1); ink_curve(c2, 3, 1.4f, 1, 1); }
 	else {
-		float lid = B.state == ST_REACH ? 0.4f : 0.12f;
-		ink_eye(-5.6f, -1, 3.6f, 4.6f, lx, 0, lid);
-		ink_eye(5.6f, -1, 3.6f, 4.6f, lx, 0, lid);
-		/* painted lashes and thin arched brows */
-		for (int e = -1; e <= 1; e += 2) for (int k = 0; k < 3; k++) ink_line(e * (7.5f + k * 1.2f), -4.5f + k * 0.8f, e * (9.5f + k * 1.6f), -6.5f + k * 0.6f, 0.7f, C_INK);
-		ink_stroke(-9, -8, -5.5f, -10.5f, -2, -8.5f, 0.8f); ink_stroke(2, -8.5f, 5.5f, -10.5f, 9, -8, 0.8f);
+		float lid = B.state == ST_REACH ? 0.45f : 0.15f;
+		ink_eye(-5.4f, -1.5f, 3.4f, 4.6f, lx, 0, lid);
+		ink_eye(5.4f, -1.5f, 3.4f, 4.6f, lx, 0, lid);
+		for (int e = -1; e <= 1; e += 2) for (int k = 0; k < 3; k++) { float l[6] = { e * (7.6f + k * 0.6f), -4.6f + k * 1.2f, e * (9.4f + k * 0.9f), -6.2f + k * 1.2f, e * (10.6f + k * 1.2f), -6.0f + k * 1.5f }; ink_curve(l, 3, 0.8f, 1, 0.4f); }
+		float b1[6] = { -9, -8, -5.5f, -10.5f, -2, -8.5f }, b2[6] = { 2, -8.5f, 5.5f, -10.5f, 9, -8 };
+		ink_curve(b1, 3, 1.0f, 0.6f, 1); ink_curve(b2, 3, 1.0f, 1, 0.6f);
 	}
-	/* heart-shaped painted lips */
-	float open = B.state == ST_PUPPETS ? 2.5f : 0;
-	ink_circle(-1.4f, 9, 1.8f, C_RED, 0.6f); ink_circle(1.4f, 9, 1.8f, C_RED, 0.6f);
-	ink_tri(-3.1f, 9.4f, 3.1f, 9.4f, 0, 12.2f + open, C_RED, 0.6f);
-	if (open > 0) ink_ellipse(0, 11, 1.4f, open * 0.6f, C_INK, 0);
-	/* jaw hinge lines (it's a puppet!) */
-	ink_line(-5.5f, 8, -5.5f, 14, 0.9f, col_alpha(C_INK, 0.65f)); ink_line(5.5f, 8, 5.5f, 14, 0.9f, col_alpha(C_INK, 0.65f));
-	/* tiara with jewels */
-	float tia[10] = { -8, -11, -5, -16, 0, -21, 5, -16, 8, -11 };
-	ink_poly(tia, 5, C_MUSTARD, 1.1f);
-	ink_dot(0, -15.5f, 1.8f, C_PINK); ink_dot(-4.5f, -13, 1.1f, C_TEAL); ink_dot(4.5f, -13, 1.1f, C_TEAL);
-	ink_dot(-0.6f, -16.2f, 0.6f, C_WHITE);
+	/* rosebud lips */
+	float open = B.state == ST_PUPPETS ? 2.6f : 0;
+	float lips[10] = { -3.4f, 8.4f, 0, 7.4f, 3.4f, 8.4f, 1.6f, 10.6f + open, -1.6f, 10.6f + open };
+	ink_blob(lips, 5, C_RED, 0.7f);
+	if (open > 0) ink_dot(0, 9.6f, 1.2f, C_INK);
+	/* jaw hinge lines (it is a puppet!) */
+	float j1[6] = { -5.5f, 7.5f, -6, 10.5f, -5.2f, 13.5f }, j2[6] = { 5.5f, 7.5f, 6, 10.5f, 5.2f, 13.5f };
+	ink_curve(j1, 3, 0.9f, 1, 1); ink_curve(j2, 3, 0.9f, 1, 1);
+	/* tiara */
+	float tia[12] = { -9, -13, -6, -17, -3, -15, 0, -21, 3, -15, 9, -13 };
+	ink_blob(tia, 6, C_MUSTARD, 1.0f);
+	ink_dot(0, -16.5f, 1.7f, C_PINK); ink_dot(-0.5f, -17.2f, 0.5f, C_WHITE);
 	ink_pop();
 }
 
@@ -261,6 +261,7 @@ static void draw(void) {
 	}
 	uint32_t wood = HEXC(0xf3d7b5);
 	float spin = (B.state == ST_SPIN) ? sinf(B.P_SPINA) : 1;
+	ink_push(); ink_translate(x, y); ink_scale(1.3f, 1.3f); ink_translate(-x, -y);
 	/* legs */
 	float kick = (B.state == ST_STOMP && B.timer > 40) ? 6 : 0;
 	ink_limb(x - 5, y + 14, x - 8, y + 40 + kick, 4, 3, wood, 1.2f);
@@ -270,8 +271,13 @@ static void draw(void) {
 	/* knee joints */
 	ink_circle(x - 6.5f, y + 27 + kick * 0.5f, 3, wood, 1); ink_dot(x - 6.5f, y + 27 + kick * 0.5f, 0.8f, C_INK);
 	ink_circle(x + 5.5f, y + 27 + kick * 0.5f, 3, wood, 1); ink_dot(x + 5.5f, y + 27 + kick * 0.5f, 0.8f, C_INK);
-	/* tutu */
-	ink_push(); ink_translate(x, y + 12); ink_scale(spin, 1);
+	/* tutu: layered petals */
+	ink_push(); ink_translate(x, y + 12); ink_scale(spin * 1.15f, 1.1f);
+	{
+		float tu[20];
+		for (int k = 0; k < 10; k++) { float an = PI_F * k / 9; float r = (k % 2) ? 30 : 24; tu[k * 2] = -cosf(an) * r; tu[k * 2 + 1] = (k % 2 ? 7 : 3) - sinf(an) * 9; }
+		ink_blob(tu, 10, col_mix(C_PINK, C_WHITE, 0.25f + boss_flash_mix()), 1.5f);
+	}
 	float tutu[16];
 	for (int k = 0; k < 8; k++) { float a = PI_F * k / 7; tutu[k * 2] = -cosf(a) * 26; tutu[k * 2 + 1] = (k % 2) ? 6 : 2 - sinf(a) * 8; }
 	ink_poly(tutu, 8, col_mix(C_PINK, C_WHITE, 0.3f + boss_flash_mix()), 1.5f);
@@ -280,7 +286,11 @@ static void draw(void) {
 	for (int k = -2; k <= 2; k++) ink_stroke(k * 7.0f, 2, k * 8.5f, 4, k * 10.0f, 6, 0.5f);
 	ink_pop();
 	/* torso (bodice) */
-	ink_ellipse(x, y - 2, 10 * fabsf(spin) + 2, 15, col_mix(C_RED, C_WHITE, boss_flash_mix()), 1.6f);
+	{
+		float bw = 10 * fabsf(spin) + 2;
+		float bod[12] = { x - bw, y - 16, x + bw, y - 16, x + bw * 0.9f, y - 4, x + bw * 0.6f, y + 12, x - bw * 0.6f, y + 12, x - bw * 0.9f, y - 4 };
+		ink_blob(bod, 6, col_mix(C_RED, C_WHITE, boss_flash_mix()), 1.6f);
+	}
 	for (int k = 0; k < 4; k++) { float yy = y - 10 + k * 4; ink_line(x - 3, yy, x + 3, yy + 2, 0.8f, C_MUSTARD); ink_line(x + 3, yy, x - 3, yy + 2, 0.8f, C_MUSTARD); }
 	ink_stroke(x - 9, y - 14, x, y - 10, x + 9, y - 14, 1.0f);
 	/* shoulder ball joints with pins */
@@ -299,6 +309,7 @@ static void draw(void) {
 	ink_limb(x + 8, y - 12, x + 22, y - 2 + sinf(B.t * 0.07f) * 4, 4, 3, wood, 1.2f);
 	draw_hand(x + 24, y - 2 + sinf(B.t * 0.07f) * 4, 0.4f);
 	draw_head(x, y - 32, 1, sinf(B.t * 0.04f) * 0.1f);
+	ink_pop();
 }
 
 static void draw_bg(void) {

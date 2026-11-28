@@ -176,65 +176,60 @@ static void draw(void) {
 	float x = B.x, fy = face_y();
 	uint32_t wood = col_mix(HEXC(0x7a4b2c), C_WHITE, boss_flash_mix());
 	int dead = B.dying && B.deathT > 60;
-	/* legs (spindly) */
-	ink_limb(x - 10, fy + 70, x - 14, FLOOR_Y - 2, 4, 3, C_INK, 0);
-	ink_limb(x + 10, fy + 70, x + 12, FLOOR_Y - 2, 4, 3, C_INK, 0);
-	ink_ellipse(x - 18, FLOOR_Y - 3, 8, 3.5f, C_INK, 0); ink_ellipse(x + 16, FLOOR_Y - 3, 8, 3.5f, C_INK, 0);
-	/* grandfather clock body */
-	ink_rect(x - 24, fy + 20, 48, 54, wood, 2);
-	ink_rect(x - 14, fy + 30, 28, 34, HEXC(0x3b2617), 1.5f);
-	ink_rect(x - 22, fy + 22, 44, 5, col_mix(wood, C_MUSTARD, 0.4f), 1.0f);
-	ink_circle(x + 16, fy + 50, 2, C_INK, 0); ink_tri(x + 15, fy + 50, x + 17, fy + 50, x + 16, fy + 55, C_INK, 0);
-	/* little pendulum inside */
+	/* spindly striped legs and big boots */
+	{ float L1[6] = { x - 10, fy + 72, x - 16, fy + 90, x - 14, FLOOR_Y - 4 }, L2[6] = { x + 10, fy + 72, x + 16, fy + 90, x + 12, FLOOR_Y - 4 };
+	  ink_tube(L1, 3, 4, C_INK, 0); ink_tube(L2, 3, 4, C_INK, 0); }
+	for (int k = -1; k <= 1; k += 2) { float bt[10] = { x + k * 14 - 9, FLOOR_Y - 6, x + k * 14 + 2, FLOOR_Y - 9, x + k * 14 + 11, FLOOR_Y - 3, x + k * 14 + 9, FLOOR_Y + 1, x + k * 14 - 10, FLOOR_Y + 1 }; ink_blob(bt, 5, HEXC(0x3a2418), 1.2f); }
+	/* grandfather-clock body with a gabled top, lab coat over it */
+	float body[14] = { x - 26, fy + 18, x, fy + 10, x + 26, fy + 18, x + 27, fy + 50, x + 22, fy + 76, x - 22, fy + 76, x - 27, fy + 50 };
+	ink_blob(body, 7, wood, 2.2f);
+	float win[10] = { x - 13, fy + 34, x, fy + 28, x + 13, fy + 34, x + 13, fy + 66, x - 13, fy + 66 };
+	ink_blob(win, 5, HEXC(0x2e1d12), 1.4f);
 	float sp = sinf(B.t * 0.15f) * 0.5f;
-	ink_line(x, fy + 30, x + sinf(sp) * 22, fy + 30 + cosf(sp) * 22, 1.5f, C_MUSTARD);
-	ink_circle(x + sinf(sp) * 22, fy + 30 + cosf(sp) * 22, 4, C_MUSTARD, 1);
+	ink_line(x, fy + 32, x + sinf(sp) * 24, fy + 32 + cosf(sp) * 24, 1.6f, C_MUSTARD);
+	ink_circle(x + sinf(sp) * 24, fy + 32 + cosf(sp) * 24, 4.6f, C_MUSTARD, 1.2f);
+	ink_circle(x + 18, fy + 52, 2.2f, C_INK, 0); ink_tri(x + 17, fy + 52, x + 19, fy + 52, x + 18, fy + 57, C_INK, 0);
+	float coatL[10] = { x - 28, fy + 18, x - 12, fy + 18, x - 20, fy + 44, x - 30, fy + 70, x - 34, fy + 40 };
+	float coatR[10] = { x + 28, fy + 18, x + 12, fy + 18, x + 20, fy + 44, x + 30, fy + 70, x + 34, fy + 40 };
+	ink_blob(coatL, 5, HEXC(0xf2ead8), 1.4f); ink_blob(coatR, 5, HEXC(0xf2ead8), 1.4f);
 	/* arms */
 	float arm = B.P_ARM;
-	ink_hose(x - 22, fy + 26, x - 40, fy + 30, x - 40 - arm * 6, fy + 6 - arm * 18, 3, C_INK, 0);
-	ink_glove(x - 40 - arm * 6, fy + 4 - arm * 18, 5.5f, -1.0f);
-	ink_hose(x + 22, fy + 26, x + 38, fy + 40, x + 34, fy + 54, 3, C_INK, 0);
-	ink_glove(x + 34, fy + 56, 5.5f, 1.4f);
-	/* lab coat collar over the clock body */
-	ink_tri(x - 24, fy + 20, x - 6, fy + 20, x - 18, fy + 40, C_CREAM, 1.4f);
-	ink_tri(x + 24, fy + 20, x + 6, fy + 20, x + 18, fy + 40, C_CREAM, 1.4f);
-	/* head = clock face */
-	ink_ellipse(x - 29, fy + 2, 5, 7, HEXC(0xe8c9a0), 1.3f); ink_ellipse(x + 29, fy + 2, 5, 7, HEXC(0xe8c9a0), 1.3f);
-	ink_circle(x, fy, 28, wood, 2.2f);
-	ink_ring(x, fy, 25, 1.0f, col_alpha(C_MUSTARD, 0.9f));
-	ink_circle(x, fy, 22, dead ? HEXC(0xd8cdb0) : HEXC(0xf3e6c8), 1.5f);
-	for (int k = 0; k < 12; k++) { float an = TAU_F * k / 12; float r0 = k % 3 == 0 ? 15.5f : 17.5f; ink_line(x + cosf(an) * r0, fy + sinf(an) * r0, x + cosf(an) * 20, fy + sinf(an) * 20, k % 3 == 0 ? 1.6f : 0.8f, C_INK); }
-	if (dead) { ink_line(x - 12, fy - 14, x + 4, fy + 2, 1.5f, C_INK); ink_line(x + 4, fy + 2, x + 14, fy + 16, 1.5f, C_INK); }
-	/* goggles with leather strap */
-	ink_line(x - 27, fy - 6, x + 27, fy - 6, 3, HEXC(0x5a3a22));
+	{ float A1[6] = { x - 26, fy + 26, x - 44, fy + 32, x - 42 - arm * 6, fy + 6 - arm * 18 }; ink_tube(A1, 3, 3.4f, HEXC(0xf2ead8), 1.1f); }
+	ink_glove(x - 42 - arm * 6, fy + 4 - arm * 18, 6, -1.0f);
+	{ float A2[6] = { x + 26, fy + 26, x + 42, fy + 40, x + 36, fy + 56 }; ink_tube(A2, 3, 3.4f, HEXC(0xf2ead8), 1.1f); }
+	ink_glove(x + 36, fy + 58, 6, 1.4f);
+	/* head: ears, bald dome with a cloud of white hair */
+	for (int k = -1; k <= 1; k += 2) { float er[8] = { x + k * 25, fy - 6, x + k * 32, fy - 4, x + k * 31, fy + 7, x + k * 25, fy + 8 }; ink_blob(er, 4, HEXC(0xeac3a0), 1.3f); }
+	for (int k = 0; k < 9; k++) { float an = PI_F * 0.95f + PI_F * 1.1f * k / 8; float r = 31 + (k % 2) * 3; float hb[10] = { cosf(an) * r - 7, sinf(an) * r * 0.9f - 6, cosf(an) * r, sinf(an) * r * 0.9f - 14, cosf(an) * r + 7, sinf(an) * r * 0.9f - 6, cosf(an) * r + 4, sinf(an) * r * 0.9f + 2, cosf(an) * r - 4, sinf(an) * r * 0.9f + 2 };
+		for (int j = 0; j < 5; j++) { hb[j * 2] += x; hb[j * 2 + 1] += fy; }
+		ink_blob(hb, 5, C_WHITE, 1.2f); }
+	float face[16] = { x - 22, fy - 14, x - 10, fy - 24, x + 10, fy - 24, x + 22, fy - 14, x + 24, fy + 4, x + 14, fy + 18, x - 14, fy + 18, x - 24, fy + 4 };
+	ink_blob(face, 8, HEXC(0xeac3a0), 2.0f);
+	/* clock face set into the forehead */
+	ink_circle(x, fy - 20, 9, wood, 1.5f); ink_circle(x, fy - 20, 6.8f, HEXC(0xf3e6c8), 1.0f);
+	for (int k = 0; k < 12; k++) { float an = TAU_F * k / 12; ink_dot(x + cosf(an) * 5.4f, fy - 20 + sinf(an) * 5.4f, k % 3 == 0 ? 0.9f : 0.5f, C_INK); }
+	{ float hh = B.t * 0.02f; ink_line(x, fy - 20, x + cosf(hh) * 4, fy - 20 + sinf(hh) * 4, 1.0f, C_INK); }
+	if (dead) { ink_line(x - 6, fy - 26, x + 2, fy - 18, 1.2f, C_INK); ink_line(x + 2, fy - 18, x + 5, fy - 13, 1.2f, C_INK); }
+	/* goggles with strap */
+	ink_line(x - 25, fy - 4, x + 25, fy - 4, 3.2f, HEXC(0x5a3a22));
 	float lx = clampf((player_cx() - x) / 150, -1, 1), ly = clampf((player_cy() - fy) / 150, -1, 1);
 	for (int e = -1; e <= 1; e += 2) {
-		ink_circle(x + e * 9, fy - 5, 7.5f, C_MUSTARD, 1.6f);
-		ink_circle(x + e * 9, fy - 5, 5.6f, HEXC(0xcfe7e0), 0.8f);
-		if (dead) { ink_ring(x + e * 9, fy - 5, 3, 1.2f, C_INK); }
-		else ink_eye(x + e * 9, fy - 5, 4.2f, 4.4f, lx, ly, B.state == ST_STOP ? 0.3f : 0);
-		ink_line(x + e * 9 - 3, fy - 9, x + e * 9 - 1, fy - 7, 0.8f, col_alpha(C_WHITE, 0.8f));
-		for (int r = 0; r < 4; r++) { float an = r * PI_F * 0.5f + 0.78f; ink_dot(x + e * 9 + cosf(an) * 6.6f, fy - 5 + sinf(an) * 6.6f, 0.6f, C_INK); }
+		ink_circle(x + e * 9.5f, fy - 3, 8.2f, C_MUSTARD, 1.7f);
+		ink_circle(x + e * 9.5f, fy - 3, 6.2f, HEXC(0xd6ece6), 0.9f);
+		if (dead) ink_ring(x + e * 9.5f, fy - 3, 3, 1.2f, C_INK);
+		else ink_eye(x + e * 9.5f, fy - 3, 4.4f, 4.6f, lx, ly, B.state == ST_STOP ? 0.3f : 0);
+		ink_line(x + e * 9.5f - 3.5f, fy - 7.5f, x + e * 9.5f - 1, fy - 5.5f, 0.9f, col_alpha(C_WHITE, 0.85f));
 	}
-	/* bushy white eyebrows */
-	ink_hose(x - 17, fy - 13, x - 10, fy - 19 - B.P_ARM * 2, x - 3, fy - 14, 3, C_WHITE, 0.9f);
-	ink_hose(x + 3, fy - 14, x + 10, fy - 19 - B.P_ARM * 2, x + 17, fy - 13, 3, C_WHITE, 0.9f);
-	/* big nose, wrinkles */
-	ink_ellipse(x, fy + 4, 4.5f, 5.5f, HEXC(0xe8b088), 1.3f);
-	ink_dot(x - 1.4f, fy + 2.4f, 1, col_alpha(C_WHITE, 0.7f));
-	ink_stroke(x - 18, fy + 2, x - 16, fy + 5, x - 18, fy + 8, 0.6f); ink_stroke(x + 18, fy + 2, x + 16, fy + 5, x + 18, fy + 8, 0.6f);
-	/* mouth: open with teeth when attacking */
-	if (B.state != ST_IDLE && !dead) { ink_ellipse(x, fy + 14, 6, 3.5f, C_INK, 0); ink_teeth(x - 4.5f, x + 4.5f, fy + 11.4f, 1.6f, 4); ink_ellipse(x + 1, fy + 16, 2.5f, 1, C_PINK, 0); }
-	else ink_stroke(x - 5, fy + 13, x, fy + 15, x + 5, fy + 13, 1.0f);
-	/* drooping walrus moustache */
-	ink_hose(x, fy + 9.5f, x - 9, fy + 8, x - 15, fy + 15, 3, C_WHITE, 1.0f);
-	ink_hose(x, fy + 9.5f, x + 9, fy + 8, x + 15, fy + 15, 3, C_WHITE, 1.0f);
-	/* wild white hair: puffs plus flyaway strands */
-	for (int k = 0; k < 7; k++) { float an = PI_F + PI_F * k / 6; ink_circle(x + cosf(an) * 30, fy + sinf(an) * 26 - 4, 8, C_WHITE, 1.3f); }
-	for (int k = 0; k < 5; k++) { float an = PI_F * 1.1f + PI_F * 0.8f * k / 4, w = sinf(B.t * 0.1f + k) * 2; ink_stroke(x + cosf(an) * 34, fy + sinf(an) * 30 - 4, x + cosf(an) * 40 + w, fy + sinf(an) * 36 - 6, x + cosf(an) * 44, fy + sinf(an) * 34 - 2, 0.8f); }
-	/* hands of the clock face */
-	float h = B.t * 0.02f;
-	ink_line(x, fy + 4, x + cosf(h) * 8, fy + 4 + sinf(h) * 8, 1.5f, C_INK);
+	{ float b1[6] = { x - 18, fy - 12, x - 10, fy - 18 - B.P_ARM * 2, x - 3, fy - 13 }, b2[6] = { x + 3, fy - 13, x + 10, fy - 18 - B.P_ARM * 2, x + 18, fy - 12 };
+	  ink_tube(b1, 3, 3.4f, C_WHITE, 0.9f); ink_tube(b2, 3, 3.4f, C_WHITE, 0.9f); }
+	/* nose */
+	float nose[8] = { x - 4, fy + 2, x, fy - 1, x + 4.5f, fy + 3, x, fy + 9 };
+	ink_blob(nose, 4, HEXC(0xe0a080), 1.3f);
+	/* mouth & walrus moustache */
+	if (B.state != ST_IDLE && !dead) { float m[10] = { x - 6, fy + 12, x + 6, fy + 12, x + 5, fy + 17, x, fy + 18.5f, x - 5, fy + 17 }; ink_blob(m, 5, HEXC(0x3a0f12), 0.8f); ink_teeth(x - 4.5f, x + 4.5f, fy + 12.2f, 1.6f, 4); }
+	float mL[10] = { x, fy + 9, x - 9, fy + 8, x - 17, fy + 15, x - 13, fy + 17, x - 3, fy + 13 };
+	float mR[10] = { x, fy + 9, x + 9, fy + 8, x + 17, fy + 15, x + 13, fy + 17, x + 3, fy + 13 };
+	ink_blob(mL, 5, C_WHITE, 1.1f); ink_blob(mR, 5, C_WHITE, 1.1f);
 	/* cuckoo door */
 	ink_rect(x - 6, fy - 40, 12, 10, wood, 1.5f);
 	if (B.P_DOOR > 0.2f || dead) {

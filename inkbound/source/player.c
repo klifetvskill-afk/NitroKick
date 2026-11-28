@@ -379,104 +379,116 @@ static void make_pose(Pose* q, float t, int state, const Body* b) {
 	}
 }
 
+/* ---- Nibs, drawn with smooth splines (head ~55% of the height, pear body,
+ *      rubber-hose limbs, oversized shoes) ---- */
 static void draw_shoe(float x, float y, int front) {
-	uint32_t c = front ? C_BROWN : col_mix(C_BROWN, C_INK, 0.25f);
-	ink_ellipse(x + 0.5f, y + 0.6f, 5.2f, 1.6f, C_INK, 0);          /* sole */
-	ink_ellipse(x, y - 1, 5.0f, 2.9f, c, 1.1f);
-	ink_ellipse(x + 2, y - 1.8f, 1.6f, 1.0f, col_alpha(C_WHITE, 0.45f), 0); /* toe shine */
-	ink_line(x - 2.2f, y - 2.8f, x - 0.6f, y - 1.4f, 0.6f, col_alpha(C_CREAM, 0.8f)); /* lace */
+	uint32_t c = front ? HEXC(0x6a3a24) : HEXC(0x4a2818);
+	float shoe[12] = { x - 4.5f, y - 2.6f, x + 1.5f, y - 4.2f, x + 6.2f, y - 2.2f, x + 6.8f, y + 0.6f, x + 1, y + 1.3f, x - 4.8f, y + 0.9f };
+	ink_blob(shoe, 6, c, 1.0f);
+	ink_line(x - 4.2f, y + 0.9f, x + 6.4f, y + 0.7f, 1.1f, C_INK);           /* sole */
+	ink_dot(x + 3.2f, y - 2.2f, 1.1f, col_alpha(C_WHITE, 0.55f));
 }
 
 static void draw_head(float t, int state, float aimX, float aimY, const Pose* q) {
-	float sway = sinf(t * 0.12f) * 1.2f - q->headLag * 0.6f;
-	/* smooth ink-drop silhouette: round bottom flowing into a pointed tip */
-	float pts[40]; int n = 0;
-	for (int i = 0; i <= 12; i++) { float a = -0.35f + (PI_F + 0.7f) * i / 12; pts[n++] = cosf(a) * 9.8f; pts[n++] = sinf(a) * 9.8f; }
-	pts[n++] = -8.2f; pts[n++] = -5.5f;
-	pts[n++] = -5.0f + sway * 0.3f; pts[n++] = -13.0f;
-	pts[n++] = sway; pts[n++] = -21.0f;
-	pts[n++] = 5.0f + sway * 0.3f; pts[n++] = -13.0f;
-	pts[n++] = 8.2f; pts[n++] = -5.5f;
-	ink_poly(pts, n / 2, C_NAVY, 1.6f);
-	/* golden fountain-pen nib cap */
-	float nib[8] = { -3.8f + sway * 0.55f, -14.5f, sway, -21.5f, 3.8f + sway * 0.55f, -14.5f, sway * 0.6f, -12.5f };
-	ink_poly(nib, 4, C_MUSTARD, 1.1f);
-	ink_line(sway * 0.62f, -13.5f, sway * 0.95f, -20, 0.6f, C_INK);
-	ink_dot(sway * 0.62f, -14.6f, 0.8f, C_INK);
-	/* glossy highlight on the ink */
-	ink_hose(-6.5f, -2, -7.5f, -6.5f, -4.0f + sway * 0.2f, -10.5f, 1.4f, col_alpha(C_WHITE, 0.55f), 0);
-	/* face plate */
-	ink_ellipse(2.7f, 1.7f, 7.1f, 6.5f, C_CREAM, 0.9f);
-	ink_dot(8.9f, 3.0f, 1.5f, col_alpha(C_RED, 0.4f));
+	float sw = sinf(t * 0.12f) * 1.4f - q->headLag * 0.7f;
+	/* ink-drop head with a curled tip */
+	float head[24] = { 0, 10.8f, 7.6f, 8.2f, 10.8f, 1.2f, 9.6f, -6.2f, 5.6f, -12.4f, 3.0f + sw * 0.4f, -18.0f,
+		sw + 1.5f, -23.5f, sw - 1.8f, -21.0f, -2.6f + sw * 0.3f, -16.0f, -6.6f, -10.8f, -10.4f, -3.6f, -9.0f, 6.0f };
+	ink_blob(head, 12, C_NAVY, 1.7f);
+	/* golden nib cap on the tip with slit and breather hole */
+	float nib[12] = { -1.6f + sw * 0.45f, -15.6f, 3.6f + sw * 0.45f, -16.2f, sw + 2.4f, -21.2f, sw + 1.2f, -23.6f, sw - 1.6f, -21.4f, -2.4f + sw * 0.4f, -18.0f };
+	ink_blob(nib, 6, C_MUSTARD, 0.9f);
+	float slit[6] = { 1.0f + sw * 0.5f, -16.2f, 1.4f + sw * 0.8f, -19.0f, sw + 1.3f, -22.4f };
+	ink_curve(slit, 3, 0.7f, 1, 0.4f);
+	ink_dot(1.0f + sw * 0.5f, -16.8f, 0.8f, C_INK);
+	/* glossy reflection on the ink */
+	float gl[8] = { -7.4f, 1.0f, -8.0f, -4.0f, -5.6f, -8.6f, -3.2f, -11.0f };
+	ink_curve(gl, 4, 2.0f, 1, 1); /* dark core first */
+	ink_set_shading(0);
+	ink_tube(gl, 4, 1.6f, col_alpha(C_WHITE, 0.7f), 0);
+	ink_set_shading(1);
+	/* face plate (3/4 view, turned to the right) */
+	float face[16] = { -1.4f, -3.8f, 3.8f, -7.2f, 9.2f, -5.4f, 10.6f, 1.4f, 7.8f, 7.6f, 2.4f, 8.8f, -1.6f, 6.0f, -3.0f, 1.0f };
+	ink_blob(face, 8, C_CREAM, 1.0f);
+	ink_dot(9.0f, 3.4f, 1.6f, col_alpha(C_RED, 0.35f));
 	float lid = ((int)t % 170) < 7 ? 1.0f : 0.0f;
 	if (q->hurt) {
-		ink_line(-0.3f, -2.5f, 3, 1, 1.2f, C_INK); ink_line(3, -2.5f, -0.3f, 1, 1.2f, C_INK);
-		ink_line(4.7f, -2.5f, 8, 1, 1.2f, C_INK); ink_line(8, -2.5f, 4.7f, 1, 1.2f, C_INK);
-		ink_ellipse(4, 5.4f, 2.4f, 2.0f, C_INK, 0); ink_ellipse(4.2f, 6.3f, 1.3f, 0.8f, C_PINK, 0);
-		for (int k = 0; k < 3; k++) { float a = t * 0.2f + k * 2.1f; ink_star(cosf(a) * 11, -16 + sinf(a) * 3, 2.2f, a, C_MUSTARD, 0.8f); }
+		ink_line(0.4f, -3, 3.6f, 0.6f, 1.3f, C_INK); ink_line(3.6f, -3, 0.4f, 0.6f, 1.3f, C_INK);
+		ink_line(5.2f, -3, 8.4f, 0.6f, 1.3f, C_INK); ink_line(8.4f, -3, 5.2f, 0.6f, 1.3f, C_INK);
+		float m[10] = { 2.0f, 4.4f, 4.6f, 3.4f, 6.8f, 4.6f, 6.0f, 7.4f, 3.0f, 7.4f };
+		ink_blob(m, 5, C_INK, 0); ink_dot(4.6f, 6.6f, 1.2f, C_PINK);
+		for (int k = 0; k < 3; k++) { float a2 = t * 0.2f + k * 2.1f; ink_star(cosf(a2) * 11, -17 + sinf(a2) * 3, 2.3f, a2, C_MUSTARD, 0.8f); }
 		return;
 	}
 	int fierce = state == PS_EX || state == PS_SUPER || state == PS_DASH || P.shootAnim > 3;
-	float squint = fierce ? 0.3f : 0;
-	ink_eye(1.3f, -0.4f, 2.3f, 3.4f, aimX, aimY, lid > 0 ? lid : squint);
-	ink_eye(6.1f, -0.4f, 2.3f, 3.4f, aimX, aimY, lid > 0 ? lid : squint);
-	/* eyebrows tell the mood */
-	if (fierce) { ink_stroke(-0.8f, -5.5f, 1.5f, -5.2f, 3.4f, -4.0f, 1.1f); ink_stroke(4.2f, -4.0f, 6.0f, -5.2f, 8.3f, -5.6f, 1.1f); }
-	else { float up = state == PS_AIR ? -0.8f : beat_hop() * -0.5f; ink_stroke(-0.6f, -4.8f + up, 1.3f, -6.0f + up, 3.2f, -5.0f + up, 0.9f); ink_stroke(4.4f, -5.0f + up, 6.2f, -6.0f + up, 8.0f, -4.8f + up, 0.9f); }
-	ink_dot(4.0f, 2.4f, 0.8f, col_alpha(C_INK, 0.6f)); /* button nose */
-	if (fierce || (state == PS_AIR && q->tuck < 0.3f)) {
-		/* open mouth with tongue */
-		ink_ellipse(4.3f, 5.4f, 2.7f, 2.2f, C_INK, 0);
-		ink_ellipse(4.6f, 6.4f, 1.6f, 0.9f, C_PINK, 0);
-		ink_rect(2.6f, 3.6f, 3.4f, 0.9f, C_CREAM, 0);
+	float squint = fierce ? 0.32f : 0;
+	ink_eye(2.0f, -0.6f, 2.4f, 3.6f, aimX, aimY, lid > 0 ? lid : squint);
+	ink_eye(6.9f, -0.6f, 2.3f, 3.5f, aimX, aimY, lid > 0 ? lid : squint);
+	if (fierce) {
+		float b1[6] = { -0.4f, -6.0f, 2.2f, -5.4f, 4.2f, -3.8f }, b2[6] = { 5.0f, -3.8f, 7.0f, -5.4f, 9.4f, -5.8f };
+		ink_curve(b1, 3, 1.4f, 0.6f, 1.2f); ink_curve(b2, 3, 1.4f, 1.2f, 0.6f);
 	} else {
-		ink_stroke(1.2f, 4.0f, 4.3f, 7.6f, 7.6f, 3.8f, 1.2f);
-		ink_stroke(7.0f, 3.2f, 7.8f, 3.6f, 8.0f, 4.6f, 0.7f); /* dimple */
+		float up = state == PS_AIR ? -0.9f : beat_hop() * -0.5f;
+		float b1[6] = { 0.0f, -5.4f + up, 2.2f, -6.6f + up, 4.0f, -5.6f + up }, b2[6] = { 5.2f, -5.6f + up, 7.0f, -6.6f + up, 8.8f, -5.2f + up };
+		ink_curve(b1, 3, 1.1f, 1, 1); ink_curve(b2, 3, 1.1f, 1, 1);
+	}
+	ink_dot(4.6f, 2.6f, 0.9f, col_alpha(C_INK, 0.6f));
+	if (fierce || (state == PS_AIR && q->tuck < 0.3f)) {
+		float mo[12] = { 1.8f, 4.4f, 4.6f, 3.8f, 7.6f, 4.2f, 7.0f, 7.2f, 4.6f, 8.4f, 2.4f, 7.0f };
+		ink_blob(mo, 6, HEXC(0x3a0f12), 0.8f);
+		float tg[8] = { 3.2f, 7.2f, 4.6f, 6.0f, 6.4f, 6.8f, 5.0f, 8.0f };
+		ink_blob(tg, 4, C_PINK, 0);
+		ink_rect(2.6f, 4.2f, 4.2f, 1.0f, C_CREAM, 0);
+	} else {
+		float sm[8] = { 1.0f, 4.0f, 3.2f, 6.8f, 6.0f, 7.0f, 8.4f, 3.8f };
+		ink_curve(sm, 4, 1.4f, 0.6f, 0.9f);
+		float dm[6] = { 7.8f, 3.0f, 8.6f, 3.6f, 8.6f, 4.8f };
+		ink_curve(dm, 3, 0.8f, 1, 1);
 	}
 }
 
 static void draw_body(float t, int state, float aimX, float aimY, const Pose* q) {
 	float hipY = q->hipY, headY = q->headY;
-	/* back leg + shoe */
-	ink_hose(-2, hipY, -2 + q->f2x * 0.3f - q->tuck * 4, hipY + 6 - q->tuck * 3, q->f2x - 1, q->f2y - 2, 2.5f, C_INK, 0);
-	draw_shoe(q->f2x + 1, q->f2y, 0);
+	float sh = hipY - 6.5f;
+	/* back leg (rubber hose) + shoe */
+	{ float L[6] = { -2, hipY + 1, -2 + q->f2x * 0.4f - q->tuck * 5, hipY + 6 - q->tuck * 4, q->f2x - 1, q->f2y - 2 }; ink_tube(L, 3, 2.6f, C_INK, 0); }
+	draw_shoe(q->f2x + 0.5f, q->f2y, 0);
 	/* back arm */
-	float sh = hipY - 6;
-	ink_hose(-2, sh, -5, sh + 3, q->handBx, sh + q->handBy * 0.35f + 4, 2.3f, C_INK, 0);
-	ink_glove(q->handBx, sh + q->handBy * 0.35f + 4.5f, 2.8f, 0.4f);
-	/* torso: navy jacket with gold buttons, red shorts with belt */
-	ink_ellipse(0, hipY - 3.6f, 6.0f, 6.6f, C_NAVY, 1.3f);
-	ink_stroke(0.8f, hipY - 9.5f, 1.6f, hipY - 5, 0.8f, hipY - 1, 0.7f);
-	ink_dot(2.2f, hipY - 6.5f, 0.9f, C_MUSTARD); ink_dot(2.3f, hipY - 3.6f, 0.9f, C_MUSTARD);
-	ink_ellipse(0, hipY + 0.8f, 5.6f, 3.5f, C_RED, 0.9f);
-	ink_rect(-5.2f, hipY - 1.6f, 10.4f, 1.4f, C_INK, 0);
-	ink_rect(-0.9f, hipY - 1.9f, 1.8f, 2.0f, C_MUSTARD, 0.4f);
-	ink_dot(-2.2f, hipY + 1.4f, 0.8f, C_CREAM); ink_dot(2.2f, hipY + 1.4f, 0.8f, C_CREAM);
+	{ float A2[6] = { -2.5f, sh, -6, sh + 3, q->handBx, sh + q->handBy * 0.35f + 4 }; ink_tube(A2, 3, 2.4f, C_INK, 0); }
+	ink_glove(q->handBx, sh + q->handBy * 0.35f + 4.5f, 2.9f, 0.4f);
+	/* pear-shaped body: navy jacket over red shorts */
+	float shorts[12] = { -5.6f, hipY - 2.4f, 5.6f, hipY - 2.4f, 6.4f, hipY + 1.6f, 3.6f, hipY + 4.6f, -3.6f, hipY + 4.6f, -6.4f, hipY + 1.6f };
+	ink_blob(shorts, 6, C_RED, 1.1f);
+	float jacket[14] = { -3.6f, hipY - 11.6f, 3.6f, hipY - 11.6f, 6.2f, hipY - 6.0f, 6.4f, hipY - 1.0f, 0.0f, hipY + 0.6f, -6.4f, hipY - 1.0f, -6.2f, hipY - 6.0f };
+	ink_blob(jacket, 7, C_NAVY, 1.3f);
+	{ float seam[6] = { 1.0f, hipY - 10.6f, 1.8f, hipY - 6, 1.0f, hipY - 0.8f }; ink_curve(seam, 3, 0.7f, 1, 1); }
+	ink_dot(2.6f, hipY - 7.0f, 0.95f, C_MUSTARD); ink_dot(2.8f, hipY - 3.8f, 0.95f, C_MUSTARD);
+	ink_dot(-2.4f, hipY + 2.0f, 0.85f, C_CREAM); ink_dot(2.4f, hipY + 2.0f, 0.85f, C_CREAM);
 	/* front leg + shoe */
-	ink_hose(2, hipY, 2 + q->f1x * 0.3f + q->tuck * 2, hipY + 6 - q->tuck * 4, q->f1x + 1, q->f1y - 2, 2.5f, C_INK, 0);
-	draw_shoe(q->f1x + 3, q->f1y, 1);
+	{ float L[6] = { 2, hipY + 1, 2 + q->f1x * 0.4f + q->tuck * 3, hipY + 6 - q->tuck * 5, q->f1x + 1, q->f1y - 2 }; ink_tube(L, 3, 2.6f, C_INK, 0); }
+	draw_shoe(q->f1x + 2.5f, q->f1y, 1);
 
 	/* head with follow-through */
 	ink_push(); ink_translate(q->headLag, headY); ink_rotate(q->lean * 0.4f + (state == PS_DASH ? 0.15f : 0));
 	draw_head(t, state, aimX, aimY, q);
 	ink_pop();
-	/* bow tie with knot and stripes (flaps with motion) */
-	float by = headY + 9.2f, flap = sinf(t * 0.3f) * (state == PS_RUN || state == PS_DASH ? 1.2f : 0.3f);
-	ink_tri(0, by, -5.0f, by - 3.2f - flap, -5.0f, by + 3.2f - flap, C_RED, 1.0f);
-	ink_tri(0, by, 5.0f, by - 3.2f + flap, 5.0f, by + 3.2f + flap, C_RED, 1.0f);
-	ink_line(-3.5f, by - 1.6f - flap, -3.5f, by + 1.6f - flap, 0.6f, col_alpha(C_CREAM, 0.8f));
-	ink_line(3.5f, by - 1.6f + flap, 3.5f, by + 1.6f + flap, 0.6f, col_alpha(C_CREAM, 0.8f));
-	ink_ellipse(0, by, 1.6f, 1.9f, col_mix(C_RED, C_INK, 0.25f), 0.7f);
+	/* bow tie */
+	float by = headY + 9.6f, flap = sinf(t * 0.3f) * (state == PS_RUN || state == PS_DASH ? 1.3f : 0.3f);
+	float bl[8] = { 0, by, -5.6f, by - 3.6f - flap, -6.2f, by + 0.2f - flap, -5.2f, by + 3.4f - flap };
+	float br[8] = { 0, by, 5.6f, by - 3.6f + flap, 6.2f, by + 0.2f + flap, 5.2f, by + 3.4f + flap };
+	ink_blob(bl, 4, C_RED, 1.0f); ink_blob(br, 4, C_RED, 1.0f);
+	ink_dot(-3.6f, by - 0.4f - flap, 0.8f, C_CREAM); ink_dot(3.6f, by - 0.4f + flap, 0.8f, C_CREAM);
+	ink_circle(0, by, 1.7f, col_mix(C_RED, C_INK, 0.25f), 0.7f);
 
 	/* gun arm: points along the aim, kicks back on every shot */
 	float ax = aimX, ay = aimY;
-	float recoil = P.shootAnim > 3 ? -2.0f : 0;
-	float hx = 2 + ax * (9 + recoil), hy = sh + 1 + ay * (9 + recoil);
+	float recoil = P.shootAnim > 3 ? -2.2f : 0;
+	float hx = 2 + ax * (9.5f + recoil), hy = sh + 1 + ay * (9.5f + recoil);
 	if (state == PS_DASH) { hx = 8; hy = sh + 2; }
 	if (state == PS_HURT) { hx = 8; hy = sh - 8; }
-	ink_hose(2, sh, 2 + ax * 4 - ay * 2, sh + 3 + ay * 4, hx, hy, 2.3f, C_INK, 0);
-	ink_glove(hx, hy, 3.0f, atan2f(ay, ax));
-	if (P.shootAnim > 3) { ink_star(hx + ax * 6, hy + ay * 6, 4.4f, t * 0.5f, C_CREAM, 0.8f); ink_dot(hx + ax * 6, hy + ay * 6, 1.8f, C_WHITE); }
+	{ float A2[6] = { 2.5f, sh, 2 + ax * 4 - ay * 2.5f, sh + 3 + ay * 4, hx, hy }; ink_tube(A2, 3, 2.4f, C_INK, 0); }
+	ink_glove(hx, hy, 3.1f, atan2f(ay, ax));
+	if (P.shootAnim > 3) { ink_star(hx + ax * 6.5f, hy + ay * 6.5f, 4.6f, t * 0.5f, C_CREAM, 0.8f); ink_dot(hx + ax * 6.5f, hy + ay * 6.5f, 1.8f, C_WHITE); }
 	if (P.weapon == 3 && P.charge > 0) {
 		float c = clampf(P.charge / 40.0f, 0, 1);
 		ink_circle(hx + ax * 5, hy + ay * 5, 1.5f + c * 4, col_alpha(C_NAVY, 0.9f), 0.8f);

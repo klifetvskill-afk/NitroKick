@@ -215,57 +215,59 @@ static void draw(void) {
 	}
 	float th = 1 - B.P_RISE;
 	if (th > 0.05f) {
-		ink_rect(B.x - 44, FLOOR_Y - 110 * th, 20, 110 * th, HEXC(0x4f6b2e), 2);
-		ink_rect(B.x - 40, FLOOR_Y - 46, 88, 46, HEXC(0x4f6b2e), 2);
-		for (int k = 0; k < 6; k++) ink_circle(B.x - 34 + k * 15, FLOOR_Y - 46, 7, C_OLIVE, 1.2f);
+		/* mossy throne: tall back, rotten wood, curling vines */
+		float back[12] = { B.x - 46, FLOOR_Y, B.x - 50, FLOOR_Y - 70 * th, B.x - 36, FLOOR_Y - 128 * th, B.x - 20, FLOOR_Y - 120 * th, B.x - 24, FLOOR_Y - 60 * th, B.x - 22, FLOOR_Y };
+		ink_blob(back, 6, HEXC(0x5b4a2a), 2);
+		float seat[10] = { B.x - 46, FLOOR_Y - 44, B.x + 50, FLOOR_Y - 48, B.x + 54, FLOOR_Y - 30, B.x + 50, FLOOR_Y, B.x - 46, FLOOR_Y };
+		ink_blob(seat, 5, HEXC(0x6b5a32), 2);
+		for (int k = 0; k < 5; k++) { float m[8] = { B.x - 42 + k * 22, FLOOR_Y - 50, B.x - 32 + k * 22, FLOOR_Y - 56, B.x - 24 + k * 22, FLOOR_Y - 48, B.x - 33 + k * 22, FLOOR_Y - 42 }; ink_blob(m, 4, C_OLIVE, 1.1f); }
+		{ float v[10] = { B.x - 48, FLOOR_Y - 20, B.x - 56, FLOOR_Y - 60, B.x - 40, FLOOR_Y - 90, B.x - 52, FLOOR_Y - 110, B.x - 40, FLOOR_Y - 124 }; ink_tube(v, 5, 3, C_GREEN, 1); }
 	}
-	/* robe / belly */
 	if (B.P_RISE < 0.95f) {
-		ink_ellipse(hx + 4, FLOOR_Y - 40, 38 * th, 26, col_mix(C_PURPLE, HEXC(0x4a3a3a), wilt), 2);
-		ink_ellipse(hx + 4, FLOOR_Y - 36, 26 * th, 16, col_alpha(C_CREAM, 0.25f), 0);
-		/* ermine collar */
-		ink_ellipse(hx + 4, FLOOR_Y - 62, 30 * th, 8, C_WHITE, 1.4f);
-		for (int k = -2; k <= 2; k++) ink_tri(hx + 4 + k * 10 * th - 1, FLOOR_Y - 63, hx + 4 + k * 10 * th + 1, FLOOR_Y - 63, hx + 4 + k * 10 * th, FLOOR_Y - 59, C_INK, 0);
-		/* rotten scepter */
-		ink_limb(hx + 34, FLOOR_Y - 8, hx + 40, FLOOR_Y - 76, 3, 3, C_MUSTARD, 1.1f);
-		ink_circle(hx + 40, FLOOR_Y - 80, 6, HEXC(0x8b5a2b), 1.3f);
-		ink_dot(hx + 38, FLOOR_Y - 82, 1.5f, col_alpha(C_WHITE, 0.6f));
-		ink_glove(hx + 36, FLOOR_Y - 40, 6, -1.6f);
-		/* lazy arm holding a goblet */
-		ink_hose(hx - 24, FLOOR_Y - 50, hx - 46, FLOOR_Y - 40, hx - 40, FLOOR_Y - 26, 6, skin, 1.4f);
-		ink_glove(hx - 40, FLOOR_Y - 26, 6, 2);
-		ink_rect(hx - 46, FLOOR_Y - 42, 10, 12, C_MUSTARD, 1.2f);
+		/* heavy purple robe with ermine trim, belly bulging out */
+		uint32_t robe = col_mix(C_PURPLE, HEXC(0x4a3a3a), wilt);
+		float rb[16] = { hx - 34 * th, FLOOR_Y - 66, hx + 6, FLOOR_Y - 72, hx + 42 * th, FLOOR_Y - 60, hx + 48 * th, FLOOR_Y - 30, hx + 40 * th, FLOOR_Y - 4, hx - 30 * th, FLOOR_Y - 4, hx - 42 * th, FLOOR_Y - 26, hx - 40 * th, FLOOR_Y - 50 };
+		ink_blob(rb, 8, robe, 2.2f);
+		float er[12] = { hx - 32 * th, FLOOR_Y - 64, hx + 4, FLOOR_Y - 70, hx + 40 * th, FLOOR_Y - 60, hx + 34 * th, FLOOR_Y - 52, hx + 4, FLOOR_Y - 58, hx - 28 * th, FLOOR_Y - 54 };
+		ink_blob(er, 6, C_WHITE, 1.4f);
+		for (int k = -2; k <= 2; k++) ink_tri(hx + 4 + k * 11 * th - 1, FLOOR_Y - 61, hx + 4 + k * 11 * th + 1, FLOOR_Y - 61, hx + 4 + k * 11 * th, FLOOR_Y - 56, C_INK, 0);
+		float belly[10] = { hx - 18 * th, FLOOR_Y - 46, hx + 20 * th, FLOOR_Y - 48, hx + 30 * th, FLOOR_Y - 26, hx + 6, FLOOR_Y - 10, hx - 22 * th, FLOOR_Y - 22 };
+		ink_blob(belly, 5, col_mix(robe, C_CREAM, 0.15f), 1.3f);
+		/* lazy arm holding a goblet, other arm with the scepter */
+		{ float A1[6] = { hx - 28, FLOOR_Y - 52, hx - 48, FLOOR_Y - 40, hx - 42, FLOOR_Y - 26 }; ink_tube(A1, 3, 7, robe, 1.4f); }
+		ink_glove(hx - 42, FLOOR_Y - 24, 6.5f, 2);
+		float gob[12] = { hx - 50, FLOOR_Y - 44, hx - 38, FLOOR_Y - 44, hx - 40, FLOOR_Y - 34, hx - 43, FLOOR_Y - 30, hx - 45, FLOOR_Y - 30, hx - 48, FLOOR_Y - 34 };
+		ink_blob(gob, 6, C_MUSTARD, 1.2f);
+		ink_limb(hx + 40, FLOOR_Y - 6, hx + 46, FLOOR_Y - 84, 3.2f, 3.2f, C_MUSTARD, 1.1f);
+		float fr[10] = { hx + 40, FLOOR_Y - 88, hx + 46, FLOOR_Y - 96, hx + 53, FLOOR_Y - 90, hx + 52, FLOOR_Y - 82, hx + 44, FLOOR_Y - 80 };
+		ink_blob(fr, 5, HEXC(0x8b5a2b), 1.3f);
+		ink_glove(hx + 42, FLOOR_Y - 42, 6.5f, -1.6f);
 	}
-	/* head: rotten pumpkin with ribs, rot spots, warts, droopy lids, crooked teeth */
-	ink_push(); ink_translate(hx, hy); ink_scale(1 + B.P_RISE * 0.35f, (1 + B.P_RISE * 0.35f) * (1 - wilt * 0.45f));
-	ink_ellipse(-15, 1, 15, 21, col_mix(skin, C_BROWN, 0.12f), 1.8f);
-	ink_ellipse(15, 1, 15, 21, col_mix(skin, C_BROWN, 0.12f), 1.8f);
-	ink_ellipse(0, 0, 18, 24, col_mix(skin, C_ORANGE, 0.2f), 1.8f);
-	ink_stroke(-8, -20, -11, 0, -8, 20, 0.8f); ink_stroke(8, -20, 11, 0, 8, 20, 0.8f);
-	ink_stroke(-22, -12, -27, 2, -22, 15, 0.7f); ink_stroke(22, -12, 27, 2, 22, 15, 0.7f);
-	ink_ellipse(12, 12, 5, 3.5f, col_alpha(HEXC(0x5a4a1a), 0.85f), 0);
-	ink_ellipse(-19, -9, 3.5f, 2.6f, col_alpha(HEXC(0x5a4a1a), 0.85f), 0);
-	ink_dot(13, 11, 1.2f, col_alpha(HEXC(0x9bb04a), 0.9f));
-	ink_circle(-4, 6, 1.8f, col_mix(skin, C_BROWN, 0.3f), 0.7f); ink_circle(18, -4, 1.4f, col_mix(skin, C_BROWN, 0.3f), 0.6f);
+	/* head: lobed rotten pumpkin */
+	ink_push(); ink_translate(hx, hy); ink_scale((1 + B.P_RISE * 0.35f) * 1.2f, (1 + B.P_RISE * 0.35f) * (1 - wilt * 0.45f) * 1.2f);
+	for (int k = -1; k <= 1; k += 2) { float lobe[12] = { k * 6.0f, -20, k * 20.0f, -18, k * 28.0f, -2, k * 24.0f, 16, k * 10.0f, 23, k * 4.0f, 8 }; ink_blob(lobe, 6, col_mix(skin, C_BROWN, 0.15f), 1.9f); }
+	float mid[12] = { -12, -21, 12, -21, 16, -2, 12, 21, -12, 21, -16, -2 };
+	ink_blob(mid, 6, col_mix(skin, C_ORANGE, 0.2f), 1.9f);
+	{ float r1[6] = { -9, -18, -12, 0, -9, 18 }, r2[6] = { 9, -18, 12, 0, 9, 18 }; ink_curve(r1, 3, 0.9f, 0.6f, 0.6f); ink_curve(r2, 3, 0.9f, 0.6f, 0.6f); }
+	{ float rot1[10] = { 9, 9, 15, 7, 18, 12, 14, 16, 9, 14 }; ink_blob(rot1, 5, HEXC(0x5a4a1a), 0.6f); }
+	{ float rot2[8] = { -22, -8, -17, -11, -15, -6, -20, -4 }; ink_blob(rot2, 4, HEXC(0x5a4a1a), 0.6f); }
+	ink_circle(-4, 6, 1.8f, col_mix(skin, C_BROWN, 0.3f), 0.7f);
 	float lx = clampf((player_cx() - hx) / 150, -1, 1);
 	float lid = 0.45f + wilt * 0.5f;
-	ink_eye(-8, -4, 5.2f, 6.2f, lx, 0.2f, lid);
-	ink_eye(8, -4, 5.2f, 6.2f, lx, 0.2f, lid);
-	ink_stroke(-14, -9, -9, -11.5f, -3, -10, 1.6f); ink_stroke(3, -10, 9, -11.5f, 14, -9, 1.6f);
-	ink_stroke(-13, 0, -8, 2, -3, 0, 0.6f); ink_stroke(3, 0, 8, 2, 13, 0, 0.6f); /* bags under the eyes */
-	/* big lazy mouth with crooked teeth */
-	float mo = 3 + B.P_MOUTH * 6;
-	ink_ellipse(0, 12, 11, mo, C_INK, 0);
-	ink_rect(-7, 12 - mo + 0.5f, 3.4f, 3.2f, C_CREAM, 0.6f);
-	ink_rect(-1.5f, 12 - mo + 0.5f, 3.0f, 2.6f, C_CREAM, 0.6f);
-	ink_rect(4.5f, 12 - mo + 0.5f, 3.2f, 3.6f, C_CREAM, 0.6f);
-	if (B.P_MOUTH > 0.3f) ink_ellipse(1, 12 + mo * 0.5f, 5, 2, C_PINK, 0);
-	/* drool and stem */
-	ink_ellipse(7, 18 + sinf(B.t * 0.05f) * 2, 2, 4, col_alpha(HEXC(0x9bb04a), 0.8f), 0);
-	ink_limb(0, -24, 4, -33, 4.5f, 3, C_GREEN, 1);
-	ink_ellipse(9, -31, 6, 3, C_GREEN, 1); ink_stroke(5, -31, 9, -32, 13, -31, 0.5f);
+	ink_eye(-8, -5, 5.4f, 6.4f, lx, 0.2f, lid);
+	ink_eye(8, -5, 5.4f, 6.4f, lx, 0.2f, lid);
+	{ float b1[6] = { -15, -10, -9, -13, -3, -11 }, b2[6] = { 3, -11, 9, -13, 15, -10 }; ink_curve(b1, 3, 2.0f, 0.6f, 1.2f); ink_curve(b2, 3, 2.0f, 1.2f, 0.6f); }
+	{ float g1[6] = { -13, 0, -8, 2.5f, -3, 0 }, g2[6] = { 3, 0, 8, 2.5f, 13, 0 }; ink_curve(g1, 3, 0.7f, 1, 1); ink_curve(g2, 3, 0.7f, 1, 1); }
+	float mo = 3 + B.P_MOUTH * 7;
+	float mouth[12] = { -12, 10, 0, 8, 12, 10, 9, 11 + mo, 0, 13 + mo, -9, 11 + mo };
+	ink_blob(mouth, 6, HEXC(0x2a0c0a), 1.0f);
+	ink_rect(-7, 9.4f, 3.4f, 3.2f, C_CREAM, 0.6f); ink_rect(-1.5f, 9.0f, 3.0f, 2.6f, C_CREAM, 0.6f); ink_rect(4.5f, 9.4f, 3.2f, 3.8f, C_CREAM, 0.6f);
+	if (B.P_MOUTH > 0.3f) ink_dot(1, 11 + mo * 0.7f, 3, C_PINK);
+	ink_ellipse(8, 19 + sinf(B.t * 0.05f) * 2 + mo * 0.5f, 2, 4, col_alpha(HEXC(0x9bb04a), 0.8f), 0);
+	{ float stem[6] = { 0, -20, 3, -28, 0, -34 }; ink_tube(stem, 3, 4.5f, C_GREEN, 1); }
+	{ float lf[8] = { 2, -30, 10, -36, 16, -31, 8, -27 }; ink_blob(lf, 4, C_GREEN, 1); }
 	ink_pop();
-	if (!B.dying || B.deathT < 20) draw_crown(hx + 2, hy - 22 * (1 + B.P_RISE * 0.35f), -0.25f);
+	if (!B.dying || B.deathT < 20) draw_crown(hx + 2, hy - 27 * (1 + B.P_RISE * 0.35f), -0.25f);
 	else { float cx = hx - B.P_CROWNX; draw_crown(cx, FLOOR_Y - 8, -B.P_CROWNX * 0.08f); }
 	/* buzzing flies */
 	for (int k = 0; k < 3; k++) { float a = B.t * 0.15f + k * 2.1f; ink_dot(hx + cosf(a) * 30, hy - 30 + sinf(a * 1.7f) * 8, 1.5f, C_INK); }

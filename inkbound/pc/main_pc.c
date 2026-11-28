@@ -198,6 +198,25 @@ int main(int argc, char** argv) {
 	game_init();
 	if (argc > 2) snprintf(s_dir, sizeof(s_dir), "%s", argv[2]);
 	if (argc > 1 && !strcmp(argv[1], "shots")) { shots(); return 0; }
+	if (argc > 1 && !strcmp(argv[1], "sheet")) {
+		/* model sheet: Nibs in every pose, 3x size */
+		char p[512];
+		soft_target(0); soft_clear(0xFFC6E4F2); ink_frame_begin(1);
+		G.frame = 40;
+		const int states[8] = { PS_IDLE, PS_RUN, PS_RUN, PS_AIR, PS_AIR, PS_DUCK, PS_DASH, PS_HURT };
+		const float anims[8] = { 40, 3, 12, 0, 0, 0, 0, 0 };
+		const float vys[8] = { 0, 0, 0, -4, 3, 0, 0, 0 };
+		for (int i = 0; i < 8; i++) {
+			memset(&P, 0, sizeof(P));
+			P.body.x = 0; P.body.y = 0; P.body.h = 26; P.body.vy = vys[i]; P.state = (PlayerState)states[i];
+			P.facing = 1; P.aimX = 1; P.anim = anims[i]; P.hp = 3; P.maxHp = 3; P.weapon = 0;
+			if (i == 3) { P.aimX = 0.7071f; P.aimY = -0.7071f; P.shootAnim = 5; }
+			ink_reset(); ink_translate(52 + (i % 4) * 98, 108 + (i / 4) * 116); ink_scale(2.6f, 2.6f);
+			player_draw();
+		}
+		snprintf(p, sizeof(p), "%s/sheet.ppm", s_dir); soft_save(p);
+		return 0;
+	}
 	if (argc > 1 && !strcmp(argv[1], "meta")) {
 		char p[512];
 		/* icon: Nibs close-up on a sunburst */

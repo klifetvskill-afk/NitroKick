@@ -374,3 +374,175 @@ void ink_watercolor(uint32_t seed, int w, int h, uint32_t tint) {
 }
 /* atmospheric depth: far layers fade into the sky colour */
 void ink_haze(uint32_t sky, float a, int w, int h) { gfx_rect_grad(0, 0, (float)w, (float)h, col_alpha(sky, a * 0.6f), col_alpha(sky, a)); }
+
+/* ======================================================================
+ * Spline toolkit: organic shapes drawn from a few control points.
+ * ====================================================================== */
+#define BLOB_MAX 96
+
+/* closed Catmull-Rom spline through n control points -> polyline in screen space */
+static int spline_closed(const float* p, int n, int sub, float* ox, float* oy) {
+	int m = 0;
+	uint32_t seed = (s_shape++) * 131u + s_boilFrame * 7919u;
+	for (int i = 0; i < n && m < BLOB_MAX - sub; i++) {
+		const float* p0 = &p[((i - 1 + n) % n) * 2]; const float* p1 = &p[i * 2];
+		const float* p2 = &p[((i + 1) % n) * 2]; const float* p3 = &p[((i + 2) % n) * 2];
+		for (int k = 0; k < sub; k++) {
+			float t = (float)k / sub, t2 = t * t, t3 = t2 * t;
+			float x = 0.5f * (2 * p1[0] + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+			float y = 0.5f * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+			ink_apply(x, y, &ox[m], &oy[m]);
+			if (k == 0) { ox[m] += jit(seed + i * 7) * 0.6f; oy[m] += jit(seed + i * 7 + 3) * 0.6f; }
+			m++;
+		}
+	}
+	return m;
+}
+
+static int spline_open(const float* p, int n, int sub, float* ox, float* oy) {
+	int m = 0;
+	for (int i = 0; i < n - 1 && m < BLOB_MAX - sub - 1; i++) {
+		const float* p0 = &p[(i > 0 ? i - 1 : 0) * 2]; const float* p1 = &p[i * 2];
+		const float* p2 = &p[(i + 1) * 2]; const float* p3 = &p[(i + 2 < n ? i + 2 : n - 1) * 2];
+		for (int k = 0; k < sub; k++) {
+			float t = (float)k / sub, t2 = t * t, t3 = t2 * t;
+			float x = 0.5f * (2 * p1[0] + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+			float y = 0.5f * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+			ink_apply(x, y, &ox[m], &oy[m]); m++;
+		}
+	}
+	ink_apply(p[(n - 1) * 2], p[(n - 1) * 2 + 1], &ox[m], &oy[m]); m++;
+	return m;
+}
+
+/* ear clipping triangulation of a simple polygon (any winding) */
+static int triangulate(const float* x, const float* y, int n, unsigned char* tri) {
+	int idx[BLOB_MAX]; int m = n, t = 0;
+	float area = 0;
+	for (int i = 0; i < n; i++) { int j = (i + 1) % n; area += x[i] * y[j] - x[j] * y[i]; }
+	for (int i = 0; i < n; i++) idx[i] = area > 0 ? i : n - 1 - i;
+	int guard = 0;
+	while (m > 3 && guard++ < 4 * n) {
+		int found = 0;
+		for (int i = 0; i < m; i++) {
+			int a = idx[(i + m - 1) % m], b = idx[i], c = idx[(i + 1) % m];
+			float cr = (x[b] - x[a]) * (y[c] - y[a]) - (y[b] - y[a]) * (x[c] - x[a]);
+			if (cr <= 0) continue; /* reflex */
+			int inside = 0;
+			for (int k = 0; k < m && !inside; k++) {
+				int v = idx[k]; if (v == a || v == b || v == c) continue;
+				float d1 = (x[b] - x[a]) * (y[v] - y[a]) - (y[b] - y[a]) * (x[v] - x[a]);
+				float d2 = (x[c] - x[b]) * (y[v] - y[b]) - (y[c] - y[b]) * (x[v] - x[b]);
+				float d3 = (x[a] - x[c]) * (y[v] - y[c]) - (y[a] - y[c]) * (x[v] - x[c]);
+				if (d1 > 0 && d2 > 0 && d3 > 0) inside = 1;
+			}
+			if (inside) continue;
+			tri[t * 3] = (unsigned char)a; tri[t * 3 + 1] = (unsigned char)b; tri[t * 3 + 2] = (unsigned char)c; t++;
+			for (int k = i; k < m - 1; k++) idx[k] = idx[k + 1];
+			m--; found = 1; break;
+		}
+		if (!found) break;
+	}
+	if (m == 3) { tri[t * 3] = (unsigned char)idx[0]; tri[t * 3 + 1] = (unsigned char)idx[1]; tri[t * 3 + 2] = (unsigned char)idx[2]; t++; }
+	return t;
+}
+
+/* outline band with miter joins; width varies around the shape (thick on the shadow side) */
+static void outline_band(const float* x, const float* y, int n, float line, int closed, float wStart, float wEnd) {
+	float area = 0;
+	for (int i = 0; i < n; i++) { int j = (i + 1) % n; area += x[i] * y[j] - x[j] * y[i]; }
+	float sgn = area > 0 ? 1.0f : -1.0f;
+	float ax[BLOB_MAX], ay[BLOB_MAX], bx[BLOB_MAX], by[BLOB_MAX];
+	for (int i = 0; i < n; i++) {
+		int pi = closed ? (i + n - 1) % n : (i > 0 ? i - 1 : 0), ni = closed ? (i + 1) % n : (i < n - 1 ? i + 1 : n - 1);
+		float tx = x[ni] - x[pi], ty = y[ni] - y[pi], l = sqrtf(tx * tx + ty * ty) + 1e-4f;
+		float nx = ty / l * sgn, ny = -tx / l * sgn; /* outward */
+		float w;
+		if (closed) w = line * (0.6f + 0.95f * fmaxf(0, nx * 0.55f + ny * 0.83f));
+		else { float t = (float)i / (n - 1); w = line * lerpf(wStart, wEnd, t) * (0.3f + 0.7f * sinf(t * PI_F)); }
+		ax[i] = x[i] + nx * w * 0.5f; ay[i] = y[i] + ny * w * 0.5f;
+		bx[i] = x[i] - nx * w * 0.5f; by[i] = y[i] - ny * w * 0.5f;
+	}
+	uint32_t c = A(C_INK);
+	int segs = closed ? n : n - 1;
+	for (int i = 0; i < segs; i++) {
+		int j = (i + 1) % n;
+		gfx_tri(ax[i], ay[i], ax[j], ay[j], bx[j], by[j], c);
+		gfx_tri(ax[i], ay[i], bx[j], by[j], bx[i], by[i], c);
+	}
+}
+
+void ink_blob(const float* pts, int n, uint32_t fill, float line) {
+	float x[BLOB_MAX], y[BLOB_MAX];
+	int sub = n <= 6 ? 6 : (n <= 10 ? 4 : 3);
+	int m = spline_closed(pts, n, sub, x, y);
+	if (m < 3) return;
+	unsigned char tri[BLOB_MAX * 3];
+	int t = triangulate(x, y, m, tri);
+	fill = A(fill);
+	float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f, cx = 0, cy = 0;
+	for (int i = 0; i < m; i++) { minx = fminf(minx, x[i]); maxx = fmaxf(maxx, x[i]); miny = fminf(miny, y[i]); maxy = fmaxf(maxy, y[i]); cx += x[i]; cy += y[i]; }
+	cx /= m; cy /= m;
+	uint32_t col[BLOB_MAX];
+	if (s_shading) {
+		uint32_t hi = keep_a(col_mix(fill, C_CREAM, 0.45f), fill), sh = keep_a(col_mix(fill, HEXC(0x3a2016), 0.45f), fill);
+		float w = maxx - minx + 0.01f, h = maxy - miny + 0.01f;
+		for (int i = 0; i < m; i++) {
+			float dx = (x[i] - cx) / w, dy = (y[i] - cy) / h, l = sqrtf(dx * dx + dy * dy) + 1e-4f;
+			float d = (dx * -0.55f + dy * -0.83f) / l * fminf(1, l * 2.2f);
+			col[i] = d > 0 ? col_mix(fill, hi, d * 0.6f) : col_mix(fill, sh, -d * 0.85f);
+		}
+	} else for (int i = 0; i < m; i++) col[i] = fill;
+	for (int k = 0; k < t; k++) { int a = tri[k * 3], b = tri[k * 3 + 1], c = tri[k * 3 + 2]; gfx_tri3(x[a], y[a], col[a], x[b], y[b], col[b], x[c], y[c], col[c]); }
+	/* rim light just inside the lit edge */
+	if (s_shading && line > 0 && ((fill >> 24) & 255) > 200 && (maxx - minx) + (maxy - miny) > 16) {
+		float area = 0;
+		for (int i = 0; i < m; i++) { int j = (i + 1) % m; area += x[i] * y[j] - x[j] * y[i]; }
+		float sgn = area > 0 ? 1.0f : -1.0f;
+		uint32_t rim = col_alpha(C_WHITE, 0.4f * s_alpha);
+		for (int i = 0; i < m; i++) {
+			int j = (i + 1) % m;
+			float tx = x[j] - x[i], ty = y[j] - y[i], l = sqrtf(tx * tx + ty * ty) + 1e-4f;
+			float nx = ty / l * sgn, ny = -tx / l * sgn;
+			if (nx * -0.55f + ny * -0.83f < 0.45f) continue;
+			float in = line + 1.4f;
+			gfx_line(x[i] - nx * in, y[i] - ny * in, x[j] - nx * in, y[j] - ny * in, 1.3f, rim);
+		}
+	}
+	if (line > 0) outline_band(x, y, m, line * mat_scale() * 0.9f + 0.4f, 1, 1, 1);
+}
+
+void ink_curve(const float* pts, int n, float w, float startW, float endW) {
+	float x[BLOB_MAX], y[BLOB_MAX];
+	int m = spline_open(pts, n, 6, x, y);
+	if (m < 2) return;
+	outline_band(x, y, m, w * mat_scale(), 0, startW, endW);
+}
+
+/* rubber-hose tube along a spline: ink outline then colour, round caps */
+void ink_tube(const float* pts, int n, float w, uint32_t fill, float line) {
+	float x[BLOB_MAX], y[BLOB_MAX];
+	int m = spline_open(pts, n, 5, x, y);
+	if (m < 2) return;
+	float sc = mat_scale(), hw = w * 0.5f * sc;
+	fill = A(fill);
+	for (int pass = 0; pass < 2; pass++) {
+		float r = pass == 0 ? hw + line * sc : hw;
+		uint32_t c = pass == 0 ? A(C_INK) : fill;
+		if (pass == 0 && line <= 0) continue;
+		for (int i = 0; i < m - 1; i++) {
+			float dx = x[i + 1] - x[i], dy = y[i + 1] - y[i], l = sqrtf(dx * dx + dy * dy) + 1e-4f;
+			float nx = -dy / l * r, ny = dx / l * r;
+			gfx_tri(x[i] + nx, y[i] + ny, x[i + 1] + nx, y[i + 1] + ny, x[i + 1] - nx, y[i + 1] - ny, c);
+			gfx_tri(x[i] + nx, y[i] + ny, x[i + 1] - nx, y[i + 1] - ny, x[i] - nx, y[i] - ny, c);
+			if (i > 0) gfx_circle(x[i], y[i], r, c);
+		}
+		gfx_circle(x[0], y[0], r, c); gfx_circle(x[m - 1], y[m - 1], r, c);
+	}
+	/* shine along the tube */
+	if (s_shading && w * sc > 2.5f) for (int i = 0; i < m - 1; i += 2) {
+		float dx = x[i + 1] - x[i], dy = y[i + 1] - y[i], l = sqrtf(dx * dx + dy * dy) + 1e-4f;
+		float nx = -dy / l, ny = dx / l; if (nx * -0.55f + ny * -0.83f < 0) { nx = -nx; ny = -ny; }
+		gfx_line(x[i] + nx * hw * 0.45f, y[i] + ny * hw * 0.45f, x[i + 1] + nx * hw * 0.45f, y[i + 1] + ny * hw * 0.45f, hw * 0.35f, col_alpha(C_WHITE, 0.3f * s_alpha));
+	}
+}

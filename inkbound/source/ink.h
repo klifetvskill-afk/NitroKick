@@ -65,6 +65,10 @@ void ink_eye(float x, float y, float rx, float ry, float lookX, float lookY, flo
 void ink_glove(float x, float y, float r, float ang);
 void ink_stroke(float x0, float y0, float cx, float cy, float x1, float y1, float w);
 void ink_teeth(float x0, float x1, float y, float h, int n);
+/* spline toolkit: smooth organic shapes from control points (x,y pairs) */
+void ink_blob(const float* pts, int n, uint32_t fill, float line);              /* closed, may be concave */
+void ink_curve(const float* pts, int n, float w, float startW, float endW);      /* tapered ink stroke */
+void ink_tube(const float* pts, int n, float w, uint32_t fill, float line);      /* rubber-hose limb */
 void ink_shine(float x, float y, float r);
 void ink_star(float x, float y, float r, float rot, uint32_t fill, float outline);
 void ink_gear(float x, float y, float r, int teeth, float rot, uint32_t fill);

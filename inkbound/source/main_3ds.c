@@ -61,9 +61,17 @@ int main(void) {
 	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
 	C2D_Init(20000); /* ~120k vertices: shaded vector art + stereo 3D */
 	C2D_Prepare();
-	C3D_RenderTarget* topL = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
-	C3D_RenderTarget* topR = C2D_CreateScreenTarget(GFX_TOP, GFX_RIGHT);
-	C3D_RenderTarget* bot = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+	/* 2x2 super-sampling: render into double size targets, the display transfer
+	 * engine averages every 2x2 block -> smooth, anti-aliased ink lines */
+	const u32 aaFlags = GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |
+		GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) |
+		GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_XY);
+	C3D_RenderTarget* topL = C3D_RenderTargetCreate(480, 800, GPU_RB_RGBA8, -1);
+	C3D_RenderTarget* topR = C3D_RenderTargetCreate(480, 800, GPU_RB_RGBA8, -1);
+	C3D_RenderTarget* bot = C3D_RenderTargetCreate(480, 640, GPU_RB_RGBA8, -1);
+	C3D_RenderTargetSetOutput(topL, GFX_TOP, GFX_LEFT, aaFlags);
+	C3D_RenderTargetSetOutput(topR, GFX_TOP, GFX_RIGHT, aaFlags);
+	C3D_RenderTargetSetOutput(bot, GFX_BOTTOM, GFX_LEFT, aaFlags);
 	gfx3ds_init();
 	audio_init();
 	game_init();
@@ -91,18 +99,18 @@ int main(void) {
 		gfx3ds_frame_begin();
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 		C2D_TargetClear(topL, C2D_Color32(0x1d, 0x16, 0x11, 0xFF));
-		C2D_SceneBegin(topL);
+		C2D_SceneBegin(topL); C2D_ViewReset(); C2D_ViewScale(2, 2);
 		gfx3ds_set_eye(stereo ? -slider * 1.5f : 0);
 		game_draw_top(-1);
 		if (stereo) {
 			C2D_TargetClear(topR, C2D_Color32(0x1d, 0x16, 0x11, 0xFF));
-			C2D_SceneBegin(topR);
+			C2D_SceneBegin(topR); C2D_ViewReset(); C2D_ViewScale(2, 2);
 			gfx3ds_set_eye(slider * 1.5f);
 			game_draw_top(1);
 		}
 		gfx3ds_set_eye(0);
 		C2D_TargetClear(bot, C2D_Color32(0xf2, 0xe4, 0xc6, 0xFF));
-		C2D_SceneBegin(bot);
+		C2D_SceneBegin(bot); C2D_ViewReset(); C2D_ViewScale(2, 2);
 		game_draw_bottom();
 		if (g_save.showFps) {
 			gfx_rect(250, 226, 68, 12, C2D_Color32(0, 0, 0, 160));

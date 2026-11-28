@@ -103,8 +103,8 @@ static void update(void) {
 
 	if (B.phase < 3) {
 		float hy = head_y();
-		boss_hurt(B.x, hy + 26, 32);
-		boss_hurt(B.x, hy, 22);
+		boss_hurt(B.x, hy + 26, 36);
+		boss_hurt(B.x, hy - 6, 28);
 		/* the tub itself blocks the right side (contact damage) */
 		hz_rect(B.x - 46, FLOOR_Y - 34 - B.P_RISE, 92, 34);
 		if (B.phase == 2) hz_rect(B.x - 30, FLOOR_Y - B.P_RISE, 60, B.P_RISE);
@@ -200,65 +200,62 @@ static void update(void) {
 static void draw_head(float x, float y, float s, int dazed) {
 	ink_push(); ink_translate(x, y); ink_scale(s, s);
 	float fl = boss_flash_mix();
-	uint32_t skin = col_mix(HEXC(0xf0c39a), C_WHITE, fl);
-	uint32_t blush = col_mix(HEXC(0xf2a98d), C_WHITE, fl);
+	uint32_t skin = col_mix(HEXC(0xf2c49c), C_WHITE, fl);
+	uint32_t blush = col_mix(HEXC(0xf0a088), C_WHITE, fl);
 	float cheek = B.P_CHEEK;
-	/* ears and double chin behind the face */
-	ink_ellipse(-21, 2, 5, 7, skin, 1.4f); ink_ellipse(21, 2, 5, 7, skin, 1.4f);
-	ink_stroke(-21, -1, -19, 3, -21, 6, 0.8f); ink_stroke(21, -1, 19, 3, 21, 6, 0.8f);
-	ink_ellipse(0, 15, 15, 8, skin, 1.6f);
-	ink_stroke(-9, 20, 0, 23, 9, 20, 0.9f);
-	/* face */
-	ink_ellipse(0, 0, 21, 19, skin, 2);
-	/* mutton-chop sideburns */
-	ink_hose(-18, -8, -21, 2, -14, 10, 4, C_BROWN, 0.9f);
-	ink_hose(18, -8, 21, 2, 14, 10, 4, C_BROWN, 0.9f);
-	ink_ellipse(-12.5f, 6, 7 + cheek * 5, 6 + cheek * 4, blush, 1.1f);
-	ink_ellipse(12.5f, 6, 7 + cheek * 5, 6 + cheek * 4, blush, 1.1f);
+	/* ears */
+	float earL[8] = { -21, -6, -27, -4, -27, 6, -21, 8 }, earR[8] = { 21, -6, 27, -4, 27, 6, 21, 8 };
+	ink_blob(earL, 4, skin, 1.4f); ink_blob(earR, 4, skin, 1.4f);
+	/* jowly head with a double chin */
+	float head[20] = { -19, -15, -9, -21, 9, -21, 19, -15, 23, -2, 21, 11, 12, 22, 0, 25, -12, 22, -21, 11 };
+	ink_blob(head, 10, skin, 2.0f);
+	float chin[6] = { -10, 19, 0, 23, 10, 19 }; ink_curve(chin, 3, 1.0f, 0.5f, 0.5f);
+	/* puffable cheeks */
+	float ck = 1 + cheek * 0.7f;
+	float cL[10] = { -19, 2, -13, -2 * ck, -6, 3, -8, 12 * ck, -17, 12 * ck }, cR[10] = { 19, 2, 13, -2 * ck, 6, 3, 8, 12 * ck, 17, 12 * ck };
+	ink_blob(cL, 5, blush, 1.0f); ink_blob(cR, 5, blush, 1.0f);
 	/* eyes */
 	float lx = clampf((player_cx() - x) / 150, -1, 1), ly = clampf((player_cy() - y) / 150, -1, 1);
 	if (dazed) {
-		for (int e = -1; e <= 1; e += 2) { ink_ring(e * 7, -5, 3.5f, 1.2f, C_INK); ink_ring(e * 7, -5, 1.6f, 1.0f, C_INK); }
+		for (int e = -1; e <= 1; e += 2) { ink_ring(e * 7.5f, -6, 3.6f, 1.3f, C_INK); ink_ring(e * 7.5f, -6, 1.6f, 1.0f, C_INK); }
 	} else {
-		ink_eye(-7, -5, 4.3f, 5.6f, lx, ly, 0.15f);
-		ink_eye(7, -5, 4.3f, 5.6f, lx, ly, 0.15f);
-		/* crow's feet wrinkles */
-		ink_stroke(-13, -8, -14.5f, -6, -13, -3, 0.7f); ink_stroke(13, -8, 14.5f, -6, 13, -3, 0.7f);
-		/* monocle with chain and glass reflection */
-		ink_ring(7, -5, 6.4f, 1.8f, C_MUSTARD);
-		ink_stroke(4, -9, 5, -10, 7, -10.5f, 0.6f);
-		ink_line(9, -9, 11, -6, 0.8f, col_alpha(C_WHITE, 0.8f));
-		ink_hose(12.5f, -1, 17, 8, 14, 18, 0.8f, C_MUSTARD, 0);
-		/* bushy brows */
-		ink_stroke(-13, -11, -7, -15, -2, -11.5f, 2.6f);
-		ink_stroke(2, -11.5f, 7, -15, 13, -12, 2.6f);
+		ink_eye(-7.5f, -6, 4.6f, 6.0f, lx, ly, 0.12f);
+		ink_eye(7.5f, -6, 4.6f, 6.0f, lx, ly, 0.12f);
+		ink_ring(7.5f, -6, 6.8f, 1.9f, C_MUSTARD);
+		ink_line(10, -10, 12, -7, 0.9f, col_alpha(C_WHITE, 0.9f));
+		float ch[8] = { 13.5f, -2, 18, 6, 17, 14, 13, 20 }; ink_curve(ch, 4, 0.8f, 1, 1);
+		float brL[6] = { -14, -11, -8, -16.5f, -2, -12.5f }, brR[6] = { 2, -12.5f, 8, -16.5f, 14, -12 };
+		ink_curve(brL, 3, 3.2f, 0.7f, 1.0f); ink_curve(brR, 3, 3.2f, 1.0f, 0.7f);
+		float wL[6] = { -14.5f, -9, -16, -6.5f, -14.5f, -3 }, wR[6] = { 14.5f, -9, 16, -6.5f, 14.5f, -3 };
+		ink_curve(wL, 3, 0.8f, 1, 1); ink_curve(wR, 3, 0.8f, 1, 1);
 	}
-	/* bulbous nose with highlight */
-	ink_ellipse(0, 3, 5.8f, 4.8f, HEXC(0xd9685a), 1.3f);
-	ink_dot(-1.6f, 1.6f, 1.3f, col_alpha(C_WHITE, 0.75f));
-	/* mouth: grin with teeth, or puffing */
-	if (cheek > 0.4f) { ink_circle(0, 13, 2.6f, C_INK, 0); }
+	/* bulbous red nose */
+	float nose[10] = { -4.5f, 1, 0, -3, 4.5f, 1, 4, 6.5f, -4, 6.5f };
+	ink_blob(nose, 5, HEXC(0xd8604e), 1.3f);
+	ink_dot(-1.6f, 0.4f, 1.3f, col_alpha(C_WHITE, 0.8f));
+	/* mouth */
+	if (cheek > 0.4f) { ink_circle(0, 15, 2.4f, C_INK, 0); }
 	else {
-		float open = 2.5f + (B.state == ST_SOAP ? 2.5f : 0);
-		ink_ellipse(0, 12.5f, 7, open + 1, C_INK, 0);
-		ink_teeth(-5, 5, 10.2f, 2.0f, 4);
-		ink_ellipse(1, 12.5f + open * 0.6f, 3.2f, 1.2f, C_PINK, 0);
+		float open = B.state == ST_SOAP ? 4.5f : 2.2f;
+		float m[12] = { -7, 11, 0, 10, 7, 11, 5, 13 + open, 0, 14.5f + open, -5, 13 + open };
+		ink_blob(m, 6, HEXC(0x3a0f12), 0.9f);
+		ink_teeth(-5, 5, 10.6f, 2.0f, 4);
+		ink_dot(1, 13 + open * 0.8f, 2.0f, C_PINK);
 	}
-	/* waxed handlebar moustache with curled tips */
-	ink_hose(-1, 8.5f, -9, 5.5f, -15, 1, 3.4f, C_BROWN, 1.0f);
-	ink_hose(1, 8.5f, 9, 5.5f, 15, 1, 3.4f, C_BROWN, 1.0f);
-	ink_ring(-16, -1.2f, 2.1f, 1.4f, C_BROWN); ink_ring(16, -1.2f, 2.1f, 1.4f, C_BROWN);
-	ink_stroke(-8, 6.5f, -5, 6, -2, 7.5f, 0.6f); ink_stroke(2, 7.5f, 5, 6, 8, 6.5f, 0.6f);
-	/* top hat with band, crease and a soap bubble tucked in */
-	ink_push(); ink_translate(2, -17); ink_rotate(-0.15f + sinf(B.t * 0.05f) * 0.05f);
-	ink_ellipse(0, -1, 18, 3.6f, C_INK, 1.2f);
-	float hat[8] = { -11, -2, 11, -2, 12.5f, -27, -12.5f, -27 };
-	ink_poly(hat, 4, HEXC(0x2a2230), 1.4f);
-	ink_ellipse(0, -27, 12.5f, 2.6f, HEXC(0x3a3240), 1.0f);
-	ink_rect(-11.2f, -9, 22.4f, 5, C_RED, 0.8f);
-	ink_stroke(-6, -24, -5, -16, -6, -10, 0.6f);
-	ink_circle(10, -12, 3, col_alpha(HEXC(0xbfe1ea), 0.85f), 0.8f);
-	ink_dot(9, -13, 0.8f, C_WHITE);
+	/* waxed handlebar moustache */
+	float mL[14] = { -1, 8, -6, 5.5f, -13, 6, -18, 2, -20, -2, -16.5f, 0, -10, 10 };
+	float mR[14] = { 1, 8, 6, 5.5f, 13, 6, 18, 2, 20, -2, 16.5f, 0, 10, 10 };
+	ink_blob(mL, 7, HEXC(0x6a3e22), 1.2f); ink_blob(mR, 7, HEXC(0x6a3e22), 1.2f);
+	/* top hat: tapered crown, curled brim, red band, a soap bubble tucked in */
+	ink_push(); ink_translate(2, -19); ink_rotate(-0.16f + sinf(B.t * 0.05f) * 0.05f);
+	float brim[16] = { -19, -2, -10, -4.5f, 10, -4.5f, 19, -2, 20, 1.5f, 10, 1.5f, -10, 1.5f, -20, 1.5f };
+	ink_blob(brim, 8, HEXC(0x2a2230), 1.4f);
+	float crown[12] = { -11, -3, -12.5f, -18, -12, -30, 12, -30, 12.5f, -18, 11, -3 };
+	ink_blob(crown, 6, HEXC(0x2f2738), 1.6f);
+	float band[8] = { -11.4f, -10, 11.4f, -10, 11.2f, -4.5f, -11.2f, -4.5f };
+	ink_blob(band, 4, C_RED, 0.9f);
+	ink_circle(9, -15, 3.2f, col_alpha(HEXC(0xbfe1ea), 0.85f), 0.8f);
+	ink_dot(8, -16, 0.9f, C_WHITE);
 	ink_pop();
 	ink_pop();
 }
@@ -272,15 +269,22 @@ static void draw_tub(float x, float y) {
 		}
 	}
 	float ty = y - B.P_RISE;
-	/* claw feet */
-	ink_ellipse(x - 34, ty - 4, 6, 5, C_MUSTARD, 1.2f);
-	ink_ellipse(x + 34, ty - 4, 6, 5, C_MUSTARD, 1.2f);
-	/* tub */
-	float tub[16] = { x - 50, ty - 38, x + 50, ty - 38, x + 46, ty - 20, x + 38, ty - 8, x + 20, ty - 4, x - 20, ty - 4, x - 38, ty - 8, x - 46, ty - 20 };
-	ink_poly(tub, 8, C_CREAM, 2.2f);
-	ink_rect(x - 52, ty - 42, 104, 7, C_WHITE, 1.5f);
-	ink_line(x - 30, ty - 26, x + 30, ty - 26, 1, col_alpha(C_SEPIA, 0.6f));
-	ink_shine(x - 32, ty - 30, 5);
+	/* lion claw feet */
+	for (int k = -1; k <= 1; k += 2) {
+		float f[12] = { x + k * 34 - 7, ty - 9, x + k * 34 + 5, ty - 9, x + k * 34 + 9, ty - 2, x + k * 34 + 7, ty + 1, x + k * 34 - 7, ty + 1, x + k * 34 - 9, ty - 3 };
+		ink_blob(f, 6, C_MUSTARD, 1.3f);
+		for (int c = 0; c < 3; c++) ink_dot(x + k * 34 - 4 + c * 4, ty, 1.2f, C_INK);
+	}
+	/* tub body */
+	float tub[16] = { x - 52, ty - 40, x + 52, ty - 40, x + 50, ty - 24, x + 42, ty - 11, x + 24, ty - 5, x - 24, ty - 5, x - 42, ty - 11, x - 50, ty - 24 };
+	ink_blob(tub, 8, HEXC(0xf4ecda), 2.2f);
+	float stripe[6] = { x - 44, ty - 24, x, ty - 19, x + 44, ty - 24 };
+	ink_set_shading(0); ink_tube(stripe, 3, 3, C_TEAL, 0); ink_set_shading(1);
+	/* rolled rim */
+	float rim[8] = { x - 55, ty - 43, x + 55, ty - 43, x + 55, ty - 37, x - 55, ty - 37 };
+	ink_blob(rim, 4, C_WHITE, 1.6f);
+	/* tap and chain */
+	ink_limb(x + 44, ty - 43, x + 44, ty - 52, 3, 3, C_GREY, 1); ink_limb(x + 44, ty - 52, x + 36, ty - 52, 3, 2, C_GREY, 1);
 }
 
 static void draw(void) {
@@ -325,9 +329,12 @@ static void draw(void) {
 	float bob = sinf(B.t * 0.06f) * 2;
 	/* body: striped bathing suit */
 	uint32_t suit = col_mix(C_RED, C_WHITE, boss_flash_mix());
-	ink_push(); ink_translate(x, hy + 36 + bob); ink_scale(inf, inf);
-	ink_ellipse(0, 0, 30, 24, suit, 2);
-	for (int k = -2; k <= 2; k++) ink_line(-26 + fabsf((float)k) * 4, k * 8, 26 - fabsf((float)k) * 4, k * 8, 2.2f, C_CREAM);
+	ink_push(); ink_translate(x, hy + 34 + bob); ink_scale(inf * 1.2f, inf * 1.2f);
+	float belly[16] = { -20, -22, 0, -25, 20, -22, 31, -6, 29, 12, 14, 24, -14, 24, -29, 12 };
+	ink_blob(belly, 8, suit, 2.2f);
+	ink_set_shading(0);
+	for (int k = -2; k <= 2; k++) { float yy = k * 8.0f, wv = 27 - fabsf((float)k) * 4; float st[6] = { -wv, yy - 1, 0, yy + 3, wv, yy - 1 }; ink_tube(st, 3, 2.6f, C_CREAM, 0); }
+	ink_set_shading(1);
 	/* suspenders, belly button and a chest tuft */
 	ink_line(-12, -22, -14, 20, 2.2f, C_NAVY); ink_line(12, -22, 14, 20, 2.2f, C_NAVY);
 	ink_dot(-13, -2, 1.6f, C_MUSTARD); ink_dot(13, -2, 1.6f, C_MUSTARD);
@@ -344,7 +351,7 @@ static void draw(void) {
 	ink_glove(x + 28, hy + 18, 6, 2.6f);
 	ink_limb(x + 24, hy + 16, x + 8, hy + 13, 3, 3, C_BROWN, 1.0f);
 	ink_circle(x + 28, hy + 10, 5, C_BROWN, 1.2f);
-	draw_head(x, hy + bob, inf, 0);
+	draw_head(x, hy + bob - 6, inf * 1.3f, 0);
 	draw_tub(x, y);
 	/* suds on the rim */
 	for (int k = 0; k < 7; k++) ink_circle(x - 42 + k * 14, y - 42 - B.P_RISE + sinf(B.t * 0.07f + k) * 1.5f, 7 + (k % 2) * 2, C_WHITE, 1.3f);
