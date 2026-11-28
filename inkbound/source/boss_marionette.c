@@ -277,12 +277,15 @@ static void draw(void) {
 static void draw_bg(void) {
 	gfx_set_depth(3);
 	gfx_rect_grad(0, 0, TOP_W, TOP_H, HEXC(0x3a1f2a), HEXC(0x1e1016));
+	ink_watercolor(12, TOP_W, TOP_H, HEXC(0x3a1f2a));
 	/* spotlight cone */
 	gfx_tri3(200, -10, col_alpha(C_CREAM, 0.25f), 80, FLOOR_Y, col_alpha(C_CREAM, 0.05f), 340, FLOOR_Y, col_alpha(C_CREAM, 0.05f));
+	ink_haze(HEXC(0x3a1f2a), 0.22f, TOP_W, TOP_H);
 	gfx_set_depth(2);
 	/* painted backdrop: moon & cardboard trees */
 	ink_circle(300, 60, 22, HEXC(0xf1dfa8), 2);
 	for (int k = 0; k < 5; k++) { float x = 30 + k * 85; ink_tri(x - 22, 175, x, 95 + (k % 2) * 16, x + 22, 175, HEXC(0x2d4a3a), 1.5f); ink_rect(x - 3, 175, 6, 12, C_BROWN, 1); }
+	ink_haze(HEXC(0x3a1f2a), 0.12f, TOP_W, TOP_H);
 	gfx_set_depth(1);
 	/* curtains on both sides + valance */
 	for (int s = 0; s < 2; s++) {

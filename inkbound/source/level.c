@@ -219,9 +219,11 @@ static void bg_woods(void) {
 	float cx = G.camX;
 	gfx_set_depth(4);
 	gfx_rect_grad(0, 0, TOP_W, TOP_H, HEXC(0xe9d9a6), HEXC(0xc2b07a));
+	ink_watercolor(21, TOP_W, TOP_H, HEXC(0xe9d9a6));
 	ink_circle(320, 50, 22, col_alpha(C_CREAM, 0.9f), 0);
 	gfx_set_depth(3);
 	for (int k = -1; k < 8; k++) { float x = k * 70 - fmodf(cx * 0.2f, 70); ink_ellipse(x, 170, 50, 60, HEXC(0x9aa06a), 0); }
+	ink_haze(HEXC(0xe9d9a6), 0.25f, TOP_W, TOP_H);
 	gfx_set_depth(2);
 	for (int k = -1; k < 7; k++) {
 		float x = k * 90 - fmodf(cx * 0.45f, 90);
@@ -234,11 +236,13 @@ static void bg_alley(void) {
 	float cx = G.camX;
 	gfx_set_depth(4);
 	gfx_rect_grad(0, 0, TOP_W, TOP_H, HEXC(0x2a3350), HEXC(0x4a4a5a));
+	ink_watercolor(22, TOP_W, TOP_H, HEXC(0x2a3350));
 	ink_circle(80, 46, 20, HEXC(0xf2e4b0), 2);
 	ink_circle(88, 42, 17, HEXC(0x2a3350), 0);
 	for (int k = 0; k < 18; k++) ink_dot((k * 97) % 400, (k * 53) % 90 + 6, 1 + (k % 2), col_alpha(C_CREAM, 0.7f));
 	gfx_set_depth(3);
 	for (int k = -1; k < 10; k++) { float x = k * 50 - fmodf(cx * 0.2f, 50); float h = 60 + (k * 37 % 5) * 14; ink_rect(x, 200 - h, 44, h + 40, HEXC(0x262a3a), 0); for (int w = 0; w < 3; w++) gfx_rect(x + 8 + w * 12, 210 - h + 10, 5, 7, (k + w) % 3 ? col_alpha(C_MUSTARD, 0.6f) : col_alpha(C_INK, 0.4f)); }
+	ink_haze(HEXC(0x2a3350), 0.25f, TOP_W, TOP_H);
 	gfx_set_depth(2);
 	for (int k = -1; k < 6; k++) { float x = k * 110 - fmodf(cx * 0.5f, 110); ink_limb(x + 50, 100, x + 50, 220, 3, 3, C_INK, 0); ink_ellipse(x + 50, 96, 6, 8, col_alpha(C_MUSTARD, 0.9f), 1.5f); ink_dot(x + 50, 98, 18, col_alpha(C_MUSTARD, 0.12f)); }
 }
@@ -246,8 +250,10 @@ static void bg_factory(void) {
 	float cx = G.camX;
 	gfx_set_depth(4);
 	gfx_rect_grad(0, 0, TOP_W, TOP_H, HEXC(0x5a3a2a), HEXC(0x2e1e16));
+	ink_watercolor(23, TOP_W, TOP_H, HEXC(0x5a3a2a));
 	gfx_set_depth(3);
 	for (int k = -1; k < 6; k++) { float x = k * 100 - fmodf(cx * 0.2f, 100); ink_rect(x + 20, 30, 30, 200, HEXC(0x4a3426), 1.5f); ink_gear(x + 75, 70, 22, 9, G.frame * 0.01f * (k % 2 ? 1 : -1), col_alpha(HEXC(0x8a6a3a), 0.6f)); }
+	ink_haze(HEXC(0x5a3a2a), 0.25f, TOP_W, TOP_H);
 	gfx_set_depth(2);
 	for (int k = -1; k < 7; k++) { float x = k * 80 - fmodf(cx * 0.5f, 80); ink_limb(x, 20, x + 80, 20, 5, 5, HEXC(0x6a4a30), 1.2f); ink_line(x + 40, 20, x + 40, 50, 1, C_INK); ink_rect(x + 34, 50, 12, 18, C_CREAM, 1.2f); ink_ellipse(x + 40, 46, 2, 4, C_ORANGE, 0.8f); }
 }

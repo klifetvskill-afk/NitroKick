@@ -73,12 +73,32 @@ void part_draw(int fg) {
 		if (!p->active || p->fg != fg) continue;
 		float k = (float)p->life / p->maxLife; /* 1 -> 0 */
 		switch (p->type) {
-		case PT_DUST: ink_dot(p->x, p->y, p->size * (0.5f + k * 0.5f), col_alpha(p->color, k * 0.8f)); break;
-		case PT_SMOKE:
-			ink_dot(p->x, p->y, p->size + 1.2f, col_alpha(C_INK, k * 0.7f));
-			ink_dot(p->x, p->y, p->size, col_alpha(p->color, k));
-			break;
-		case PT_INK: ink_dot(p->x, p->y, p->size * (0.4f + 0.6f * k), p->color); break;
+		case PT_DUST: {
+			/* little outlined dust puff that grows and pops */
+			float r = p->size * (0.6f + (1 - k) * 0.6f);
+			if (k < 0.25f) r *= k / 0.25f;
+			ink_circle(p->x, p->y, r, p->color, 0.9f);
+		} break;
+		case PT_SMOKE: {
+			/* cartoon cloud: three overlapping outlined puffs, shrinking away at the end */
+			float r = p->size * (k > 0.3f ? 1.0f : k / 0.3f);
+			if (r < 0.6f) break;
+			float rot = p->rot;
+			ink_push(); ink_translate(p->x, p->y); ink_rotate(rot);
+			ink_circle(-r * 0.55f, r * 0.15f, r * 0.75f, p->color, 1.1f);
+			ink_circle(r * 0.55f, r * 0.2f, r * 0.7f, p->color, 1.1f);
+			ink_circle(0, -r * 0.25f, r * 0.9f, p->color, 1.1f);
+			ink_pop();
+		} break;
+		case PT_INK: {
+			/* ink droplet stretched along its velocity with a highlight */
+			float r = p->size * (0.4f + 0.6f * k);
+			float sp = sqrtf(p->vx * p->vx + p->vy * p->vy);
+			ink_push(); ink_translate(p->x, p->y); ink_rotate(atan2f(p->vy, p->vx));
+			ink_ellipse(0, 0, r + sp * 0.5f, r, p->color, 0);
+			ink_dot(r * 0.2f, -r * 0.35f, r * 0.3f, col_alpha(C_WHITE, 0.6f));
+			ink_pop();
+		} break;
 		case PT_SPARK: ink_line(p->x, p->y, p->x - p->vx * 2.5f, p->y - p->vy * 2.5f, p->size * k + 0.5f, p->color); break;
 		case PT_STAR: ink_star(p->x, p->y, p->size * (0.3f + k), p->rot, p->color, 1.0f); break;
 		case PT_RING: ink_ring(p->x, p->y, p->size * (1.5f - k), 2.0f * k + 0.4f, col_alpha(p->color, k)); break;
@@ -91,7 +111,14 @@ void part_draw(int fg) {
 		case PT_SPEEDLINE: ink_line(p->x, p->y, p->x - p->vx * 5, p->y, 1.2f, col_alpha(p->color, k)); break;
 		case PT_LEAF: ink_push(); ink_translate(p->x, p->y); ink_rotate(p->rot);
 			ink_ellipse(0, 0, p->size, p->size * 0.45f, col_alpha(p->color, k), 0.8f); ink_pop(); break;
-		case PT_FLASH: ink_dot(p->x, p->y, p->size * (1.6f - k), col_alpha(C_WHITE, k * 0.9f)); break;
+		case PT_FLASH: {
+			/* spiky impact star (pow!) */
+			float r = p->size * (1.7f - k);
+			ink_set_shading(0);
+			ink_star(p->x, p->y, r, p->rot, col_alpha(C_CREAM, k), r > 8 ? 1.2f : 0);
+			ink_dot(p->x, p->y, r * 0.35f, col_alpha(C_WHITE, k));
+			ink_set_shading(1);
+		} break;
 		case PT_TEXT: {
 			float sx, sy; ink_apply(p->x, p->y, &sx, &sy);
 			float pop = k > 0.85f ? 1 + (k - 0.85f) * 3 : 1;

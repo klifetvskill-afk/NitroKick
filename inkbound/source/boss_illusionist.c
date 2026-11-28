@@ -249,14 +249,17 @@ static void draw(void) {
 static void draw_bg(void) {
 	gfx_set_depth(3);
 	gfx_rect_grad(0, 0, TOP_W, TOP_H, HEXC(0x3a2440), HEXC(0x1c1220));
+	ink_watercolor(15, TOP_W, TOP_H, HEXC(0x3a2440));
 	/* tent stripes converging to the top */
 	for (int k = 0; k < 12; k++) {
 		float x0 = k * 40.0f - 20;
 		if (k % 2) gfx_tri(200, -40, x0, FLOOR_Y, x0 + 40, FLOOR_Y, col_alpha(C_RED, 0.35f));
 	}
+	ink_haze(HEXC(0x3a2440), 0.22f, TOP_W, TOP_H);
 	gfx_set_depth(2);
 	/* audience silhouettes */
 	for (int k = 0; k < 20; k++) { float x = k * 21.0f + 5; float bob = sinf(G.frame * 0.05f + k) * 1.5f; ink_dot(x, 186 + bob, 9, HEXC(0x140c16)); ink_dot(x, 172 + bob, 6, HEXC(0x140c16)); }
+	ink_haze(HEXC(0x3a2440), 0.12f, TOP_W, TOP_H);
 	gfx_set_depth(1);
 	/* bunting */
 	for (int k = 0; k < 14; k++) ink_tri(k * 30, 10, k * 30 + 15, 24, k * 30 + 30, 10, k % 3 == 0 ? C_MUSTARD : (k % 3 == 1 ? C_RED : C_CREAM), 1);

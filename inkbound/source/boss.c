@@ -27,7 +27,7 @@ void boss_start(int id) {
 int boss_cd(int f) { return (int)(f * diff_mul(1.3f, 1.0f, 0.78f)); }
 float boss_spd(void) { return diff_mul(0.82f, 1.0f, 1.15f); }
 int boss_expert(void) { return G.diff == DIFF_EXPERT; }
-void boss_set(int s) { B.state = s; B.timer = 0; B.count = 0; }
+void boss_set(int s) { B.state = s; B.timer = 0; B.count = 0; if (s) B.squash = 1.0f; }
 int boss_pick(int n) {
 	int a = 1 + irand(n);
 	if (n > 1 && a == B.lastAttack) a = 1 + (a % n);
@@ -110,6 +110,7 @@ void boss_damage(float dmg, float x, float y) {
 void boss_update(void) {
 	B.t++;
 	B.flash *= 0.8f;
+	B.squash *= 0.9f;
 	boss_warn_tick();
 	if (B.intro > 0) {
 		B.intro--;
@@ -132,6 +133,21 @@ void boss_update(void) {
 	G.stats.bossProgress = 1.0f - B.hp / B.maxHp;
 }
 
+static void boss_draw_anim(void) {
+	/* rubber-hose life: bounce with the music, wind up before attacks, 24 drawings per second */
+	int realT = B.t;
+	B.t = (int)ink_anim_time((float)B.t);
+	float sq = B.dying ? 0 : B.squash, wind = sinf(sq * PI_F) * 0.14f;
+	float bob = B.dying ? 0 : beat_bounce() * 0.035f;
+	float px = B.fx, py = B.fy + 50;
+	ink_push(); ink_translate(px, py);
+	ink_scale(1 + wind - bob, 1 - wind + bob);
+	ink_translate(-px, -py);
+	g_bossDefs[B.id]->draw();
+	ink_pop();
+	B.t = realT;
+}
+
 void boss_draw(void) {
 	if (B.intro > 70) {
 		/* entrance: the boss pops onto the stage with a cartoon squash & stretch */
@@ -139,12 +155,12 @@ void boss_draw(void) {
 		float s = t < 0.6f ? t / 0.6f * 1.15f : 1.15f - (t - 0.6f) / 0.4f * 0.15f;
 		float px = B.fx, py = FLOOR_Y;
 		ink_push(); ink_translate(px, py); ink_scale(s * (2 - s), s); ink_translate(-px, -py);
-		g_bossDefs[B.id]->draw();
+		boss_draw_anim();
 		ink_pop();
 		if (B.intro == 109) { part_burst(PT_SMOKE, B.fx, FLOOR_Y - 20, 14, 3, 9, C_CREAM); audio_sfx(SFX_BELL, 0.7f); }
 		return;
 	}
-	g_bossDefs[B.id]->draw();
+	boss_draw_anim();
 }
 void boss_draw_bg(void) { g_bossDefs[B.id]->drawBg(); }
 /* foreground props in front of the action (dark silhouettes, like a stage) */

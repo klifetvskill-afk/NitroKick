@@ -254,7 +254,9 @@ static void draw(void) {
 static void draw_bg(void) {
 	gfx_set_depth(3);
 	gfx_rect_grad(0, 0, TOP_W, TOP_H, HEXC(0x8a9a5a), HEXC(0x4d5a33));
+	ink_watercolor(14, TOP_W, TOP_H, HEXC(0x8a9a5a));
 	ink_circle(70, 50, 24, col_alpha(HEXC(0xe8e0a0), 0.7f), 0);
+	ink_haze(HEXC(0x8a9a5a), 0.22f, TOP_W, TOP_H);
 	gfx_set_depth(2);
 	/* overgrown garden arches & hedges */
 	for (int k = 0; k < 5; k++) {
@@ -262,6 +264,7 @@ static void draw_bg(void) {
 		ink_ellipse(x, 150, 50, 40, HEXC(0x3e5a2a), 2);
 		ink_ellipse(x + 20, 130, 30, 26, HEXC(0x4a6a32), 1.5f);
 	}
+	ink_haze(HEXC(0x8a9a5a), 0.12f, TOP_W, TOP_H);
 	gfx_set_depth(1);
 	for (int k = 0; k < 4; k++) {
 		float x = 40 + k * 110;

@@ -38,7 +38,9 @@
 
 void ink_frame_begin(uint32_t frame);
 void ink_set_boil(float px);     /* jitter strength in pixels (default 0.7) */
-void ink_set_shading(int on);   /* automatic cel shading of outlined shapes */
+void ink_set_shading(int on);   /* automatic painted shading of outlined shapes */
+void ink_set_alpha(float a);     /* global opacity for smear copies / ghosts */
+float ink_anim_time(float t);    /* quantise animation time to 24 drawings per second */
 void ink_iris(float cx, float cy, float r, int w, int h);
 
 /* transform stack */
@@ -71,6 +73,8 @@ void ink_ring(float x, float y, float r, float thick, uint32_t c);
 /* screen-space effects */
 void ink_film_overlay(int w, int h, float grain, uint32_t frame);
 void ink_vignette(int w, int h, float strength);
+void ink_watercolor(uint32_t seed, int w, int h, uint32_t tint);
+void ink_haze(uint32_t sky, float a, int w, int h);
 void ink_title_card(float x, float y, float w, float h);
 void ink_text(float x, float y, float size, uint32_t c, int align, const char* s); /* with ink shadow */
 

@@ -41,6 +41,7 @@ void sfx_generate(SfxId id, int16_t** outBuf, int* outLen);
 void music_init(void);
 void music_select(SongId song);   /* thread safe request */
 SongId music_current(void);
+float music_bpm(void);
 void music_render(int16_t* out, int n, float volume); /* mono */
 
 #endif

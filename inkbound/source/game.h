@@ -63,6 +63,7 @@ typedef struct {
 	char toast[48]; int toastTimer;
 	float flash;         /* white screen flash */
 	float iris;          /* scene transition iris (1 = open) */
+	float beat;          /* 0..1 position inside the current musical beat */
 } Game;
 
 extern Game G;
@@ -82,6 +83,9 @@ void game_toast(const char* msg);
 float diff_mul(float easy, float normal, float expert);
 void cam_shake(float amount);
 void hitstop(int frames);
+/* rhythmic 'rubber hose' bounce: everything idles in time with the music */
+static inline float beat_bounce(void) { return sinf(G.beat * TAU_F); }
+static inline float beat_hop(void) { return fabsf(sinf(G.beat * PI_F)); }
 
 /* grade helpers (ui.c) */
 const char* grade_name(int g);

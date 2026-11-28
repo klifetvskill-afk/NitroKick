@@ -25,6 +25,7 @@ typedef struct {
 	int transition;     /* >0 during a phase change */
 	int dying, deathT;
 	float fx, fy;       /* visual centre (for transformation effects) */
+	float squash;       /* anticipation squash when an attack starts */
 	float p[24];
 	int ip[8];
 	float q[16];        /* phase 4 state */

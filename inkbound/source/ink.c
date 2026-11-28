@@ -31,39 +31,69 @@ static float mat_scale(void) { return sqrtf(fabsf(s_m.a * s_m.d - s_m.b * s_m.c)
 static inline float jit(uint32_t seed) { return (hashf(seed) - 0.5f) * 2.0f * s_boil; }
 
 #define MAXV 40
-/* draws a convex fan polygon in screen space, outline first by expanding */
+static float s_alpha = 1.0f;     /* global opacity (smear copies, ghosts) */
+void ink_set_alpha(float a) { s_alpha = clampf(a, 0, 1); }
+static inline uint32_t A(uint32_t c) { return s_alpha >= 0.999f ? c : col_alpha(c, ((c >> 24) & 255) / 255.0f * s_alpha); }
+static inline uint32_t keep_a(uint32_t c, uint32_t from) { return (c & 0x00FFFFFFu) | (from & 0xFF000000u); }
+
+/* Fills a convex fan. Style rules (1930s rubber hose look):
+ *  - ink outline drawn first by expanding the silhouette, thicker on big shapes
+ *  - soft painted shading: vertex colours lit from the top-left (airbrush look)
+ *  - a white glint on round shapes */
 static void fan(const float* sx, const float* sy, int n, uint32_t fill, float outline) {
-	float cx = 0, cy = 0;
-	for (int i = 0; i < n; i++) { cx += sx[i]; cy += sy[i]; }
+	float cx = 0, cy = 0, minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
+	for (int i = 0; i < n; i++) {
+		cx += sx[i]; cy += sy[i];
+		minx = fminf(minx, sx[i]); maxx = fmaxf(maxx, sx[i]);
+		miny = fminf(miny, sy[i]); maxy = fmaxf(maxy, sy[i]);
+	}
 	cx /= n; cy /= n;
+	float size = (maxx - minx) + (maxy - miny);
+	fill = A(fill);
 	if (outline > 0) {
+		float w = outline * (size > 70 ? 1.35f : (size > 30 ? 1.15f : 1.0f));
+		/* true outline: offset every edge outwards (miter joins, clamped) */
 		float ox[MAXV], oy[MAXV];
+		float area = 0;
+		for (int i = 0; i < n; i++) { int j = (i + 1) % n; area += sx[i] * sy[j] - sx[j] * sy[i]; }
+		float sgn = area > 0 ? 1.0f : -1.0f;
 		for (int i = 0; i < n; i++) {
-			float dx = sx[i] - cx, dy = sy[i] - cy, l = sqrtf(dx * dx + dy * dy);
-			if (l < 0.001f) l = 0.001f;
-			ox[i] = sx[i] + dx / l * outline; oy[i] = sy[i] + dy / l * outline;
+			int pi = (i + n - 1) % n, ni = (i + 1) % n;
+			float e0x = sx[i] - sx[pi], e0y = sy[i] - sy[pi], e1x = sx[ni] - sx[i], e1y = sy[ni] - sy[i];
+			float l0 = sqrtf(e0x * e0x + e0y * e0y) + 1e-4f, l1 = sqrtf(e1x * e1x + e1y * e1y) + 1e-4f;
+			float n0x = e0y / l0 * sgn, n0y = -e0x / l0 * sgn, n1x = e1y / l1 * sgn, n1y = -e1x / l1 * sgn;
+			float mx = n0x + n1x, my = n0y + n1y, ml = sqrtf(mx * mx + my * my);
+			if (ml < 1e-3f) { mx = n1x; my = n1y; ml = 1; }
+			mx /= ml; my /= ml;
+			float cosh = mx * n1x + my * n1y;
+			float len = w / (cosh > 0.35f ? cosh : 0.35f);
+			ox[i] = sx[i] + mx * len; oy[i] = sy[i] + my * len;
 		}
 		uint32_t oc = col_alpha(C_INK, ((fill >> 24) & 255) / 255.0f);
 		for (int i = 1; i < n - 1; i++) gfx_tri(ox[0], oy[0], ox[i], oy[i], ox[i + 1], oy[i + 1], oc);
 	}
-	/* cel shading: a darker body, then the lit part slightly shrunk towards
-	 * the top-left light -> a crescent of shadow on the lower right edge */
-	int opaque = ((fill >> 24) & 255) == 255;
-	if (s_shading && opaque && outline > 0) {
-		float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
-		for (int i = 0; i < n; i++) { if (sx[i] < minx) minx = sx[i]; if (sx[i] > maxx) maxx = sx[i]; if (sy[i] < miny) miny = sy[i]; if (sy[i] > maxy) maxy = sy[i]; }
-		float size = (maxx - minx) + (maxy - miny);
-		if (size > 9) {
-			uint32_t shade = col_mix(fill, C_INK, 0.3f);
-			for (int i = 1; i < n - 1; i++) gfx_tri(sx[0], sy[0], sx[i], sy[i], sx[i + 1], sy[i + 1], shade);
-			float k = size > 40 ? 0.9f : 0.86f, ox = -(maxx - minx) * 0.06f, oy = -(maxy - miny) * 0.07f;
-			float lx[MAXV], ly[MAXV];
-			for (int i = 0; i < n; i++) { lx[i] = cx + (sx[i] - cx) * k + ox; ly[i] = cy + (sy[i] - cy) * k + oy; }
-			for (int i = 1; i < n - 1; i++) gfx_tri(lx[0], ly[0], lx[i], ly[i], lx[i + 1], ly[i + 1], fill);
-			return;
-		}
+	if (!s_shading || outline <= 0 || size < 8) {
+		for (int i = 1; i < n - 1; i++) gfx_tri(sx[0], sy[0], sx[i], sy[i], sx[i + 1], sy[i + 1], fill);
+		return;
 	}
-	for (int i = 1; i < n - 1; i++) gfx_tri(sx[0], sy[0], sx[i], sy[i], sx[i + 1], sy[i + 1], fill);
+	uint32_t hi = keep_a(col_mix(fill, C_CREAM, 0.42f), fill);
+	uint32_t sh = keep_a(col_mix(fill, HEXC(0x3a2016), 0.42f), fill);
+	uint32_t vc[MAXV];
+	for (int i = 0; i < n; i++) {
+		float dx = (sx[i] - cx) / (maxx - minx + 0.01f), dy = (sy[i] - cy) / (maxy - miny + 0.01f);
+		float l = sqrtf(dx * dx + dy * dy) + 0.0001f;
+		float d = (dx * -0.55f + dy * -0.83f) / l;   /* light from the top-left */
+		vc[i] = d > 0 ? col_mix(fill, hi, d * 0.55f) : col_mix(fill, sh, -d * 0.8f);
+	}
+	uint32_t cc = col_mix(fill, hi, 0.12f);
+	for (int i = 0; i < n; i++) { int j = (i + 1) % n; gfx_tri3(cx, cy, cc, sx[i], sy[i], vc[i], sx[j], sy[j], vc[j]); }
+	/* glint on round shapes */
+	if (n >= 8 && size > 22 && ((fill >> 24) & 255) > 200) {
+		float gx = cx - (maxx - minx) * 0.24f, gy = cy - (maxy - miny) * 0.26f;
+		float gw = (maxx - minx) * 0.11f, gh = (maxy - miny) * 0.07f;
+		gfx_circle(gx, gy, (gw + gh) * 0.5f, col_alpha(C_WHITE, 0.55f * s_alpha));
+		gfx_circle(gx + gw * 1.4f, gy + gh * 0.6f, (gw + gh) * 0.18f, col_alpha(C_WHITE, 0.45f * s_alpha));
+	}
 }
 
 void ink_ellipse(float x, float y, float rx, float ry, uint32_t fill, float outline) {
@@ -119,8 +149,11 @@ void ink_limb(float x0, float y0, float x1, float y1, float w0, float w1, uint32
 	ink_apply(x0, y0, &ax, &ay); ink_apply(x1, y1, &bx, &by);
 	ax += jit(seed); ay += jit(seed + 1); bx += jit(seed + 2); by += jit(seed + 3);
 	float wa = w0 * 0.5f * sc, wb = w1 * 0.5f * sc;
+	fill = A(fill);
 	if (outline > 0) seg(ax, ay, bx, by, wa + outline, wb + outline, col_alpha(C_INK, ((fill >> 24) & 255) / 255.0f));
 	seg(ax, ay, bx, by, wa, wb, fill);
+	if (s_shading && outline > 0 && (wa + wb) > 3) { float dx = bx - ax, dy = by - ay, l = sqrtf(dx * dx + dy * dy) + 0.01f, nx = -dy / l, ny = dx / l; if (nx + ny > 0) { nx = -nx; ny = -ny; }
+		gfx_line(ax + nx * wa * 0.45f, ay + ny * wa * 0.45f, bx + nx * wb * 0.45f, by + ny * wb * 0.45f, (wa + wb) * 0.25f, col_alpha(C_WHITE, 0.22f * s_alpha)); }
 }
 
 void ink_hose(float x0, float y0, float cx, float cy, float x1, float y1, float w, uint32_t fill, float outline) {
@@ -136,6 +169,7 @@ void ink_hose(float x0, float y0, float cx, float cy, float x1, float y1, float 
 		px[i] += jit(seed + i * 5) * 0.6f; py[i] += jit(seed + i * 5 + 2) * 0.6f;
 	}
 	float hw = w * 0.5f * sc;
+	fill = A(fill);
 	if (outline > 0) {
 		uint32_t oc = col_alpha(C_INK, ((fill >> 24) & 255) / 255.0f);
 		for (int i = 0; i < N; i++) seg(px[i], py[i], px[i + 1], py[i + 1], hw + outline, hw + outline, oc);
@@ -147,7 +181,7 @@ void ink_line(float x0, float y0, float x1, float y1, float thick, uint32_t c) {
 	float ax, ay, bx, by;
 	uint32_t seed = (s_shape++) * 131u + s_boilFrame * 7919u;
 	ink_apply(x0, y0, &ax, &ay); ink_apply(x1, y1, &bx, &by);
-	gfx_line(ax + jit(seed), ay + jit(seed + 1), bx + jit(seed + 2), by + jit(seed + 3), thick * mat_scale(), c);
+	gfx_line(ax + jit(seed), ay + jit(seed + 1), bx + jit(seed + 2), by + jit(seed + 3), thick * mat_scale(), A(c));
 }
 
 /* Classic pie-cut eye: white oval, black pupil with a wedge cut out. lid 0=open 1=closed */
@@ -205,7 +239,7 @@ void ink_shadow(float x, float y, float w) {
 
 void ink_dot(float x, float y, float r, uint32_t c) {
 	float sx, sy; ink_apply(x, y, &sx, &sy);
-	gfx_circle(sx, sy, r * mat_scale(), c);
+	gfx_circle(sx, sy, r * mat_scale(), A(c));
 }
 void ink_ring(float x, float y, float r, float thick, uint32_t c) {
 	float sx, sy, sc = mat_scale(); ink_apply(x, y, &sx, &sy);
@@ -250,6 +284,8 @@ void ink_film_overlay(int w, int h, float grain, uint32_t frame) {
 		float x = (s >> 10) % w, y = (s >> 20) % h;
 		gfx_circle(x, y, 1.5f + ((s >> 3) & 3), col_alpha(C_INK, 0.4f));
 	}
+	/* warm, slightly faded colour grade of old film stock */
+	gfx_rect(0, 0, (float)w, (float)h, col_alpha(HEXC(0xd89a4a), 0.05f * grain));
 	/* projector flicker */
 	float fl = hashf(f * 13u + 1);
 	gfx_rect(0, 0, (float)w, (float)h, col_alpha(C_PAPER, fl * 0.06f * grain));
@@ -283,3 +319,20 @@ void ink_iris(float cx, float cy, float r, int w, int h) {
 		gfx_tri(x0, y0, X1, Y1, x1, y1, C_INK);
 	}
 }
+
+float ink_anim_time(float t) { return floorf(t * 0.4f) * 2.5f; }
+
+/* watercolour texture: soft overlapping blotches + darker pooled edges */
+void ink_watercolor(uint32_t seed, int w, int h, uint32_t tint) {
+	for (int i = 0; i < 18; i++) {
+		uint32_t hh = hash32(seed * 7919u + i * 104729u);
+		float x = (hh & 0xFFFF) % (w + 60) - 30, y = ((hh >> 16) & 0xFFFF) % (h + 40) - 20;
+		float r = 18 + (hh >> 8) % 46;
+		int dark = (hh >> 3) & 1;
+		uint32_t c = dark ? col_mix(tint, C_INK, 0.35f) : col_mix(tint, C_CREAM, 0.5f);
+		gfx_circle(x, y, r, col_alpha(c, 0.07f));
+		gfx_circle(x + r * 0.3f, y - r * 0.2f, r * 0.6f, col_alpha(c, 0.06f));
+	}
+}
+/* atmospheric depth: far layers fade into the sky colour */
+void ink_haze(uint32_t sky, float a, int w, int h) { gfx_rect_grad(0, 0, (float)w, (float)h, col_alpha(sky, a * 0.6f), col_alpha(sky, a)); }

@@ -174,6 +174,7 @@ void game_update(void) {
 	G.shake *= 0.85f; if (G.shake < 0.2f) G.shake = 0;
 	G.flash *= 0.86f;
 	G.iris = approachf(G.iris, 1, 0.035f);
+	G.beat = fmodf(G.beat + music_bpm() / 3600.0f * 0.5f, 1.0f); /* one bounce every two beats */
 	if (G.scene != SC_TITLE) g_save.playFrames++;
 	if (ui_options_active()) { ui_options_update(); return; }
 	switch (G.scene) {
@@ -242,6 +243,8 @@ static void draw_play_top(void) {
 
 void game_draw_top(float eye) {
 	(void)eye;
+	int realFrame = G.frame;
+	G.frame = (int)ink_anim_time((float)G.frame); /* animate drawings on 24 fps like hand-drawn film */
 	ink_frame_begin((uint32_t)G.frame);
 	gfx_set_depth(0);
 	if (ui_options_active()) { ui_options_draw_top(); }
@@ -264,6 +267,7 @@ void game_draw_top(float eye) {
 		float k = smoothf(G.iris);
 		ink_iris(cx, cy, k * k * 480, TOP_W, TOP_H);
 	}
+	G.frame = realFrame;
 }
 
 void game_draw_bottom(void) {

@@ -218,10 +218,11 @@ void enemy_update(void) {
 /* ---------------- drawing ---------------- */
 static void draw_one(Enemy* e) {
 	Body* b = &e->body;
-	float x = b->x, y = b->y, t = (float)e->t;
-	uint32_t fl = 0; (void)fl;
+	float x = b->x, y = b->y, t = ink_anim_time((float)e->t);
 	float f = clampf(e->flash, 0, 1) * 0.6f;
+	float bb = beat_hop();
 	ink_push(); ink_translate(x, y);
+	ink_scale(1 + bb * 0.05f, 1 - bb * 0.06f);  /* rubber hose bounce in time with the music */
 	if (e->type < EN_MB_STUMP && e->type != EN_VENT && e->type != EN_CHIMNEY) ink_scale((float)-e->facing, 1);
 	switch (e->type) {
 	case EN_ACORN: {

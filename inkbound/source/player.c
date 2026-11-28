@@ -308,73 +308,134 @@ void player_update(void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Drawing: Nibs - ink-drop head, pie eyes, red bow tie, rubber hose limbs */
-static void draw_body(float t, int state, float aimX, float aimY) {
-	int run = state == PS_RUN, air = state == PS_AIR || state == PS_PARRY || state == PS_HURT;
-	int duck = state == PS_DUCK, dash = state == PS_DASH;
-	float bob = run ? fabsf(sinf(t * 0.32f)) * -2.0f : sinf(t * 0.08f) * 0.6f;
-	float headY = -27 + bob + (duck ? 9 : 0);
-	float hipY = -10 + (duck ? 4 : 0) + bob * 0.5f;
+/* Drawing: Nibs - ink-drop head, pie eyes, red bow tie, rubber hose limbs.
+ * Animation follows the classic principles: rhythmic idle bounce, anticipation,
+ * squash & stretch, overlapping action (head lags behind the body), smear
+ * copies on fast moves, and 24 drawings per second. */
+typedef struct {
+	float lean;          /* whole body rotation */
+	float headLag;       /* head offset (follow-through) */
+	float hipY, headY;
+	float f1x, f1y, f2x, f2y; /* feet */
+	float handBx, handBy;     /* back hand */
+	float tuck;          /* 0..1 legs pulled in */
+	int hurt;
+} Pose;
 
-	/* legs */
-	float lp = sinf(t * 0.32f);
-	float f1x, f1y, f2x, f2y;
-	if (run) { f1x = lp * 6; f1y = -fmaxf(0, -cosf(t * 0.32f)) * 4; f2x = -lp * 6; f2y = -fmaxf(0, cosf(t * 0.32f)) * 4; }
-	else if (air) { f1x = 4; f1y = -6; f2x = -3; f2y = -3; }
-	else if (duck) { f1x = 6; f1y = 0; f2x = -6; f2y = 0; }
-	else if (dash) { f1x = -9; f1y = -8; f2x = -12; f2y = -4; }
-	else { f1x = 3; f2x = -3; f1y = f2y = 0; }
-	ink_hose(-2, hipY, -2 + f2x * 0.5f, hipY + 5, f2x - 1, f2y - 2, 2.2f, C_INK, 0);
-	ink_ellipse(f2x + 1, f2y - 1.5f, 4, 2.4f, C_BROWN, 1.0f);
-	ink_hose(2, hipY, 2 + f1x * 0.5f, hipY + 5, f1x + 1, f1y - 2, 2.2f, C_INK, 0);
-	ink_ellipse(f1x + 3, f1y - 1.5f, 4, 2.4f, C_BROWN, 1.0f);
+static void make_pose(Pose* q, float t, int state, const Body* b) {
+	memset(q, 0, sizeof(*q));
+	q->hipY = -10; q->headY = -27;
+	float beat = beat_bounce();
+	switch (state) {
+	case PS_RUN: {
+		float c = t * 0.36f, s1 = sinf(c), c1 = cosf(c);
+		q->lean = 0.18f;
+		float hop = fabsf(s1) * -2.6f;
+		q->hipY += hop; q->headY += hop * 1.3f;
+		q->headLag = -c1 * 0.8f;
+		/* big cartoon strides: front foot reaches far, back foot kicks up */
+		q->f1x = s1 * 8; q->f1y = -fmaxf(0, -c1) * 7;
+		q->f2x = -s1 * 8; q->f2y = -fmaxf(0, c1) * 7;
+		q->handBx = -4 - s1 * 7; q->handBy = -14 + fabsf(c1) * 3;
+	} break;
+	case PS_AIR: case PS_PARRY: {
+		float vy = b->vy;
+		if (vy < -1.5f) { /* rising: stretched, legs trailing */
+			q->f1x = 2; q->f1y = 2; q->f2x = -3; q->f2y = 3; q->handBx = -6; q->handBy = -24; q->headY -= 2;
+		} else { /* apex / falling: knees tucked, arms out */
+			q->tuck = clampf((vy + 1.5f) / 4.0f, 0, 1);
+			q->f1x = 5; q->f1y = -7 * q->tuck - 1; q->f2x = -4; q->f2y = -5 * q->tuck;
+			q->handBx = -9; q->handBy = -20 - q->tuck * 3;
+		}
+		q->lean = clampf(b->vx * 0.05f, -0.15f, 0.15f);
+		q->headLag = clampf(vy * 0.4f, -2, 2);
+	} break;
+	case PS_DUCK:
+		q->hipY = -6; q->headY = -17 + beat * 0.6f; q->lean = 0.3f;
+		q->f1x = 7; q->f2x = -7; q->handBx = -6; q->handBy = -6;
+		break;
+	case PS_DASH:
+		q->lean = 0.35f; q->hipY = -12; q->headY = -26;
+		q->f1x = -10; q->f1y = -8; q->f2x = -14; q->f2y = -3;
+		q->handBx = -14; q->handBy = -18; q->headLag = -3;
+		break;
+	case PS_HURT:
+		q->hurt = 1; q->lean = -0.35f; q->headLag = 2;
+		q->f1x = 6; q->f1y = -6; q->f2x = -6; q->f2y = -2; q->handBx = -10; q->handBy = -26;
+		break;
+	case PS_EX: case PS_SUPER: {
+		/* wind-up then punch forward */
+		float k = P.stateTimer > 14 ? -1 : 1;
+		q->lean = k * 0.25f; q->f1x = 7; q->f2x = -7; q->handBx = -8; q->handBy = -16;
+		q->hipY = -9; q->headY = -26;
+	} break;
+	default: { /* idle: rubber hose bounce on the beat, head lags behind */
+		float bb = beat_hop();
+		q->hipY = -10 + bb * 1.2f; q->headY = -27 + bb * 2.0f;
+		q->headLag = beat * 0.6f;
+		q->f1x = 4; q->f2x = -4;
+		q->handBx = -6 + beat * 1.5f; q->handBy = -12 - bb * 1.5f;
+	} break;
+	}
+}
 
-	/* torso: navy suit with red shorts */
-	ink_ellipse(0, hipY - 3, 5.5f, 6, C_NAVY, 1.2f);
-	ink_ellipse(0, hipY + 0.5f, 5.2f, 3.2f, C_RED, 0.8f);
-	ink_dot(-2, hipY + 0.5f, 0.9f, C_WHITE); ink_dot(2, hipY + 0.5f, 0.9f, C_WHITE);
-
-	/* back arm (swinging) */
+static void draw_body(float t, int state, float aimX, float aimY, const Pose* q) {
+	float hipY = q->hipY, headY = q->headY;
+	/* back leg + shoe */
+	ink_hose(-2, hipY, -2 + q->f2x * 0.3f - q->tuck * 4, hipY + 6 - q->tuck * 3, q->f2x - 1, q->f2y - 2, 2.4f, C_INK, 0);
+	ink_ellipse(q->f2x + 1, q->f2y - 1.8f, 4.6f, 2.6f, col_mix(C_BROWN, C_INK, 0.25f), 1.1f);
+	/* back arm */
 	float sh = hipY - 6;
-	float swing = run ? -lp * 5 : (air ? -4 : 0);
-	ink_hose(-2, sh, -5, sh + 4, -4 + swing, sh + 8, 2.2f, C_INK, 0);
-	ink_glove(-4 + swing, sh + 8.5f, 2.6f, 0.4f);
+	ink_hose(-2, sh, -5, sh + 3, q->handBx, sh + q->handBy * 0.35f + 4, 2.3f, C_INK, 0);
+	ink_glove(q->handBx, sh + q->handBy * 0.35f + 4.5f, 2.7f, 0.4f);
+	/* torso: navy suit, red shorts with buttons */
+	ink_ellipse(0, hipY - 3.5f, 5.8f, 6.4f, C_NAVY, 1.3f);
+	ink_ellipse(0, hipY + 0.6f, 5.4f, 3.4f, C_RED, 0.9f);
+	ink_dot(-2, hipY + 0.6f, 0.9f, C_CREAM); ink_dot(2, hipY + 0.6f, 0.9f, C_CREAM);
+	/* front leg + shoe */
+	ink_hose(2, hipY, 2 + q->f1x * 0.3f + q->tuck * 2, hipY + 6 - q->tuck * 4, q->f1x + 1, q->f1y - 2, 2.4f, C_INK, 0);
+	ink_ellipse(q->f1x + 3, q->f1y - 1.8f, 4.8f, 2.7f, C_BROWN, 1.1f);
+	ink_dot(q->f1x + 4.5f, q->f1y - 2.6f, 0.9f, col_alpha(C_WHITE, 0.6f));
 
-	/* head (ink drop) */
-	float tilt = dash ? 0.25f : 0;
-	ink_push(); ink_translate(0, headY); ink_rotate(tilt);
-	ink_tri(-6.5f, -4, 0, -19, 6.5f, -4, C_NAVY, 1.4f);
-	ink_circle(0, 0, 9.5f, C_NAVY, 1.5f);
-	ink_shine(-4, -5, 2.5f);
-	ink_ellipse(-2.2f, -12, 1.2f, 3, col_alpha(C_WHITE, 0.6f), 0);
-	/* face */
-	ink_ellipse(2.5f, 1.5f, 6.8f, 6.2f, C_CREAM, 0.9f);
-	float lid = ((int)t % 180) < 6 ? 1.0f : 0.0f;
-	if (state == PS_HURT) {
-		ink_line(0, -2, 3, 1, 1.2f, C_INK); ink_line(3, -2, 0, 1, 1.2f, C_INK);
-		ink_line(5, -2, 8, 1, 1.2f, C_INK); ink_line(8, -2, 5, 1, 1.2f, C_INK);
-		ink_ellipse(4, 5, 2, 1.5f, C_INK, 0);
+	/* head (ink drop) with follow-through */
+	ink_push(); ink_translate(q->headLag, headY); ink_rotate(q->lean * 0.4f + (state == PS_DASH ? 0.15f : 0));
+	float tipSway = sinf(t * 0.12f) * 1.2f - q->headLag * 0.6f;
+	ink_tri(-6.6f, -4, tipSway, -19.5f, 6.6f, -4, C_NAVY, 1.5f);
+	ink_circle(0, 0, 9.6f, C_NAVY, 1.6f);
+	ink_ellipse(-2.4f + tipSway * 0.3f, -12, 1.1f, 2.8f, col_alpha(C_WHITE, 0.55f), 0);
+	/* face plate */
+	ink_ellipse(2.6f, 1.6f, 6.9f, 6.3f, C_CREAM, 0.9f);
+	float lid = ((int)t % 170) < 7 ? 1.0f : 0.0f;
+	if (q->hurt) {
+		ink_line(-0.3f, -2.5f, 3, 1, 1.2f, C_INK); ink_line(3, -2.5f, -0.3f, 1, 1.2f, C_INK);
+		ink_line(4.7f, -2.5f, 8, 1, 1.2f, C_INK); ink_line(8, -2.5f, 4.7f, 1, 1.2f, C_INK);
+		ink_ellipse(4, 5.2f, 2.4f, 1.8f, C_INK, 0);
+		for (int k = 0; k < 3; k++) { float a = t * 0.2f + k * 2.1f; ink_star(cosf(a) * 11, -14 + sinf(a) * 3, 2.2f, a, C_MUSTARD, 0.8f); }
 	} else {
-		ink_eye(1.3f, -0.5f, 2.1f, 3.2f, aimX, aimY, lid);
-		ink_eye(6.0f, -0.5f, 2.1f, 3.2f, aimX, aimY, lid);
-		/* smile */
-		ink_hose(1.5f, 4, 4, 6.5f, 7, 4, 1.1f, C_INK, 0);
-		ink_dot(8.6f, 2.5f, 1.3f, col_alpha(C_RED, 0.5f)); /* cheek */
+		float squint = (state == PS_EX || P.shootAnim > 3) ? 0.35f : 0;
+		ink_eye(1.3f, -0.5f, 2.2f, 3.3f, aimX, aimY, lid > 0 ? lid : squint);
+		ink_eye(6.0f, -0.5f, 2.2f, 3.3f, aimX, aimY, lid > 0 ? lid : squint);
+		if (state == PS_DASH || state == PS_EX || state == PS_SUPER) { ink_ellipse(4.2f, 5.2f, 2.6f, 2.2f, C_INK, 0); ink_ellipse(4.2f, 6.0f, 1.6f, 1.0f, C_RED, 0); }
+		else if (state == PS_AIR && q->tuck < 0.3f) ink_ellipse(4.2f, 5.0f, 1.8f, 2.2f, C_INK, 0);
+		else ink_hose(1.4f, 4, 4.2f, 7.2f, 7.4f, 4, 1.1f, C_INK, 0);
+		ink_dot(8.8f, 2.6f, 1.4f, col_alpha(C_RED, 0.45f));
 	}
 	ink_pop();
-	/* bow tie */
-	float by = headY + 9;
-	ink_tri(0, by, -4.5f, by - 3, -4.5f, by + 3, C_RED, 1.0f);
-	ink_tri(0, by, 4.5f, by - 3, 4.5f, by + 3, C_RED, 1.0f);
-	ink_dot(0, by, 1.4f, C_RED);
+	/* bow tie (flaps with motion) */
+	float by = headY + 9, flap = sinf(t * 0.3f) * (state == PS_RUN || state == PS_DASH ? 1.2f : 0.3f);
+	ink_tri(0, by, -4.8f, by - 3 - flap, -4.8f, by + 3 - flap, C_RED, 1.0f);
+	ink_tri(0, by, 4.8f, by - 3 + flap, 4.8f, by + 3 + flap, C_RED, 1.0f);
+	ink_dot(0, by, 1.5f, col_mix(C_RED, C_INK, 0.2f));
 
-	/* front (gun) arm points along aim */
+	/* gun arm: points along the aim, kicks back on every shot */
 	float ax = aimX, ay = aimY;
-	float hx = 2 + ax * 9, hy = sh + 1 + ay * 9;
-	if (dash) { hx = 7; hy = sh + 3; }
-	ink_hose(2, sh, 2 + ax * 4 - ay * 2, sh + 3 + ay * 4, hx, hy, 2.2f, C_INK, 0);
-	ink_glove(hx, hy, 2.8f, atan2f(ay, ax));
-	if (P.shootAnim > 3) ink_dot(hx + ax * 5, hy + ay * 5, 2.5f, col_alpha(C_WHITE, 0.9f));
+	float recoil = P.shootAnim > 3 ? -2.0f : 0;
+	float hx = 2 + ax * (9 + recoil), hy = sh + 1 + ay * (9 + recoil);
+	if (state == PS_DASH) { hx = 8; hy = sh + 2; }
+	if (state == PS_HURT) { hx = 8; hy = sh - 8; }
+	ink_hose(2, sh, 2 + ax * 4 - ay * 2, sh + 3 + ay * 4, hx, hy, 2.3f, C_INK, 0);
+	ink_glove(hx, hy, 2.9f, atan2f(ay, ax));
+	if (P.shootAnim > 3) { ink_star(hx + ax * 6, hy + ay * 6, 4.2f, t * 0.5f, C_CREAM, 0.8f); ink_dot(hx + ax * 6, hy + ay * 6, 1.8f, C_WHITE); }
 	if (P.weapon == 3 && P.charge > 0) {
 		float c = clampf(P.charge / 40.0f, 0, 1);
 		ink_circle(hx + ax * 5, hy + ay * 5, 1.5f + c * 4, col_alpha(C_NAVY, 0.9f), 0.8f);
@@ -382,21 +443,45 @@ static void draw_body(float t, int state, float aimX, float aimY) {
 	}
 }
 
+static void draw_nibs_at(float x, float y, float t, float alpha) {
+	Body* b = &P.body;
+	Pose q; make_pose(&q, t, P.state, b);
+	ink_set_alpha(alpha);
+	ink_push();
+	ink_translate(x, y);
+	/* squash & stretch */
+	float sq = P.squash;
+	float sx = 1 + sq * 0.32f, sy = 1 - sq * 0.3f;
+	if (P.state == PS_AIR && b->vy < -2) { sx = 0.86f; sy = 1.16f; }
+	if (P.state == PS_AIR && q.tuck > 0.5f) { sx = 1.05f; sy = 0.95f; }
+	if (P.state == PS_DASH) { sx = 1.3f; sy = 0.82f; }
+	if (P.state == PS_IDLE || P.state == PS_INTRO || P.state == PS_WIN) { float bb = beat_hop(); sx += bb * 0.04f; sy -= bb * 0.05f; }
+	ink_scale(sx * P.facing, sy);
+	ink_rotate(q.lean);
+	float aimX = P.aimX * P.facing, aimY = P.aimY;
+	if (P.state == PS_PARRY) { ink_translate(0, -15); ink_rotate(t * 0.55f); ink_translate(0, 15); }
+	if (P.state == PS_WIN) { aimX = 0; aimY = -1; }
+	draw_body(t, P.state, aimX, aimY, &q);
+	ink_pop();
+	ink_set_alpha(1);
+}
+
 void player_draw(void) {
 	Body* b = &P.body;
+	float t = ink_anim_time(P.anim);
 	if (P.state == PS_DEAD) {
-		/* ink ghost floats upward with little wings */
+		/* ink ghost floats upward with little wings and a halo */
 		float k = clampf(P.deathTimer / 30.0f, 0, 1);
-		ink_push(); ink_translate(b->x, b->y - 20);
-		float fl = sinf(P.deathTimer * 0.25f) * 5;
+		ink_push(); ink_translate(b->x + sinf(t * 0.08f) * 3, b->y - 20);
+		float fl = sinf(t * 0.25f) * 5;
 		ink_tri(-5, 0, -16, -6 - fl, -9, 5, col_alpha(C_WHITE, 0.8f * k), 1.0f);
 		ink_tri(5, 0, 16, -6 - fl, 9, 5, col_alpha(C_WHITE, 0.8f * k), 1.0f);
 		ink_tri(-6, -4, 0, -20, 6, -4, col_alpha(C_WHITE, 0.85f), 1.2f);
 		ink_circle(0, 0, 9, col_alpha(C_WHITE, 0.85f), 1.3f);
-		ink_ellipse(0, 12, 5, 7, col_alpha(C_WHITE, 0.6f), 0);
+		ink_hose(-4, 8, 0, 14 + fl * 0.4f, 3, 20, 4, col_alpha(C_WHITE, 0.6f), 0);
 		ink_line(-4, -1, -1, 2, 1.2f, C_INK); ink_line(-1, -1, -4, 2, 1.2f, C_INK);
 		ink_line(1, -1, 4, 2, 1.2f, C_INK); ink_line(4, -1, 1, 2, 1.2f, C_INK);
-		ink_ring(0, -24, 6, 1.2f, C_MUSTARD);
+		ink_ring(0, -24, 6, 1.4f, C_MUSTARD);
 		ink_pop();
 		return;
 	}
@@ -405,30 +490,24 @@ void player_draw(void) {
 		if ((P.stateTimer & 1) == 0) part_spawn(PT_SMOKE, b->x + frange(-4, 4), b->y - frange(4, 22), -P.facing * 0.5f, -0.2f, 16, 4, C_NAVY);
 		return;
 	}
+	float alpha = 1;
 	if (P.superInvis > 0) {
 		if ((G.frame & 3) == 0) part_spawn(PT_SPARK, b->x + frange(-8, 8), b->y - frange(0, 28), 0, -0.6f, 14, 1.2f, C_PINK);
-		if ((G.frame >> 1) & 1) return;
+		alpha = 0.35f + 0.2f * sinf(t * 0.4f);
 	}
 	if (P.invuln > 0 && P.superInvis <= 0 && P.state != PS_SUPER && P.state != PS_EX && ((P.invuln / 3) & 1)) return;
 	float gy = world_ground_below(b->x, b->y - 2);
 	if (gy < b->y + 120) ink_shadow(b->x, gy, 9 - clampf((gy - b->y) / 20, 0, 5));
-
-	ink_push();
-	ink_translate(b->x, b->y);
-	float sq = P.squash;
-	float sx = 1 + sq * 0.28f, sy = 1 - sq * 0.28f;
-	if (P.state == PS_AIR && b->vy < -2) { sx = 0.9f; sy = 1.1f; }
-	if (P.state == PS_DASH) { sx = 1.25f; sy = 0.85f; }
-	ink_scale(sx * P.facing, sy);
-	float aimX = P.aimX * P.facing, aimY = P.aimY;
-	if (P.state == PS_PARRY) {
-		ink_translate(0, -15);
-		ink_rotate(P.anim * 0.55f);
-		ink_translate(0, 15);
+	/* smear multiples behind fast moves */
+	if (P.state == PS_DASH) {
+		draw_nibs_at(b->x - P.facing * 16, b->y, t, 0.18f * alpha);
+		draw_nibs_at(b->x - P.facing * 8, b->y, t, 0.35f * alpha);
 	}
-	draw_body(P.anim, P.state, aimX, aimY);
-	ink_pop();
-	if (P.state == PS_PARRY && P.parryWindow > 0) ink_ring(b->x, b->y - 15, 16, 1.2f, col_alpha(C_PINK, 0.7f));
-	if (P.state == PS_EX || P.state == PS_SUPER) ink_ring(b->x, b->y - 15, 14 + P.stateTimer * 0.6f, 1.5f, col_alpha(C_MUSTARD, 0.8f));
+	draw_nibs_at(b->x, b->y, t, alpha);
+	if (P.state == PS_PARRY && P.parryWindow > 0) {
+		ink_ring(b->x, b->y - 15, 16, 1.4f, col_alpha(C_PINK, 0.8f));
+		if ((G.frame & 1) == 0) part_spawn(PT_SPARK, b->x + frange(-12, 12), b->y - 15 + frange(-12, 12), 0, 0, 8, 1.2f, C_PINK);
+	}
+	if (P.state == PS_EX || P.state == PS_SUPER) ink_ring(b->x, b->y - 15, 14 + P.stateTimer * 0.6f, 1.6f, col_alpha(C_MUSTARD, 0.8f));
 	if (P.spawnFlash > 0) part_spawn(PT_SPARK, b->x + frange(-8, 8), b->y - frange(0, 26), 0, -1, 8, 1, C_WHITE);
 }

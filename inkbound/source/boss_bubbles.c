@@ -328,16 +328,19 @@ static void draw_bg(void) {
 	/* tiled bathhouse wall */
 	gfx_set_depth(3);
 	gfx_rect_grad(0, 0, TOP_W, TOP_H, HEXC(0x9fbfb2), HEXC(0x6f9488));
+	ink_watercolor(11, TOP_W, TOP_H, HEXC(0x9fbfb2));
 	for (int y = 0; y < 8; y++) for (int x = 0; x < 15; x++) {
 		float px = x * 30 + (y & 1) * 15 - 10, py = y * 26;
 		gfx_rect(px + 1, py + 1, 27, 23, col_alpha(C_CREAM, 0.12f));
 	}
+	ink_haze(HEXC(0x9fbfb2), 0.22f, TOP_W, TOP_H);
 	gfx_set_depth(2);
 	/* big round window with steam */
 	ink_circle(110, 70, 46, HEXC(0xdfe9d6), 3);
 	ink_line(64, 70, 156, 70, 3, C_INK); ink_line(110, 24, 110, 116, 3, C_INK);
 	for (int k = 0; k < 3; k++) ink_circle(90 + k * 30 + sinf(G.frame * 0.01f + k) * 6, 60 - k * 8, 14, col_alpha(C_WHITE, 0.35f), 0);
 	/* hanging towels & pipes */
+	ink_haze(HEXC(0x9fbfb2), 0.12f, TOP_W, TOP_H);
 	gfx_set_depth(1);
 	ink_rect(0, 14, TOP_W, 7, C_MUSTARD, 1.5f);
 	for (int k = 0; k < 4; k++) { float x = 200 + k * 45; ink_rect(x, 21, 26, 34 + (k % 2) * 8, k % 2 ? C_RED : C_CREAM, 1.5f); ink_line(x + 2, 40, x + 24, 40, 1, col_alpha(C_INK, 0.4f)); }

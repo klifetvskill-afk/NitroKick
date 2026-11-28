@@ -236,6 +236,7 @@ static void compose(int song) {
 }
 
 void music_select(SongId song) { s_req = song; }
+float music_bpm(void) { return s_song >= 0 ? (float)s_songs[s_song].bpm : 120.0f; }
 SongId music_current(void) { return (SongId)s_song; }
 
 static void note_on(Voice* v, int midi, int wave, float amp, float att, float dec) {

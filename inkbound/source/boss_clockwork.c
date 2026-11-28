@@ -240,9 +240,11 @@ static void draw(void) {
 static void draw_bg(void) {
 	gfx_set_depth(3);
 	gfx_rect_grad(0, 0, TOP_W, TOP_H, HEXC(0x5a4632), HEXC(0x2e2218));
+	ink_watercolor(13, TOP_W, TOP_H, HEXC(0x5a4632));
 	/* huge background clock face */
 	ink_circle(200, 100, 110, col_alpha(HEXC(0xd8c59a), 0.35f), 3);
 	for (int k = 0; k < 12; k++) { float a = TAU_F * k / 12; ink_rect(200 + cosf(a) * 92 - 4, 100 + sinf(a) * 92 - 6, 8, 12, col_alpha(C_INK, 0.35f), 0); }
+	ink_haze(HEXC(0x5a4632), 0.22f, TOP_W, TOP_H);
 	gfx_set_depth(2);
 	for (int k = 0; k < 4; k++) ink_gear(40 + k * 110, 40 + (k % 2) * 140, 30, 10, G.frame * 0.006f * (k % 2 ? 1 : -1), col_alpha(HEXC(0x8a6a3a), 0.7f));
 	gfx_set_depth(0);
