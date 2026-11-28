@@ -37,7 +37,7 @@ Falls der QR-Download nicht klappt: `NitroKick.cia` von der Releases-Seite auf d
 ## Steuerung (wie Sideswipe am Controller)
 | Taste | Aktion |
 |---|---|
-| Schiebepad | Fahren; in der Luft das Auto drehen. Gedrückt halten = an Wand und Decke weiterfahren |
+| Schiebepad | Fahren; in der Luft zeigt die Autonase in Stick-Richtung. Gedrückt halten = an Wand und Decke weiterfahren |
 | A | Springen; nochmal = Doppelsprung; mit Richtung = Flip (harter Schuss) |
 | B | Boost (auch zum Fliegen) |
 | START | Pause |

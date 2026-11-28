@@ -431,9 +431,15 @@ static void carControl(Game* g, Car* c, float dt) {
 			c->dodgeTimer -= dt;
 			if (c->dodgeTimer <= 0) c->angVel *= 0.15f;
 		} else {
-			float target = -in->sx * 5.5f;
-			if (fabsf(in->sx) < 0.15f) target = 0;
-			c->angVel += (target - c->angVel) * clampf(dt * 10, 0, 1);
+			// Luftsteuerung wie Sideswipe: die Nase zeigt dorthin, wohin der Stick zeigt
+			if (smag > 0.3f) {
+				float target = atan2f(in->sy, in->sx);
+				float err = wrapAngle(target - c->ang);
+				float desired = clampf(err * 14.0f, -10.0f, 10.0f);
+				c->angVel += (desired - c->angVel) * clampf(dt * 18, 0, 1);
+			} else {
+				c->angVel *= 1 - clampf(dt * 8, 0, 1); // ohne Eingabe Lage halten
+			}
 		}
 	}
 
@@ -612,9 +618,9 @@ static void botThink(Game* g, Car* c, float dt) {
 			c->botAerial -= dt;
 			V2 to = v2norm(v2sub(v2mad(b->pos, b->vel, 0.15f), c->pos));
 			float err = wrapAngle(atan2f(to.y, to.x) - c->ang);
-			in->sx = clampf(-err * 2.5f, -1, 1);
+			in->sx = to.x; in->sy = to.y;   // Nase Richtung Ball
 			if (fabsf(err) < 0.6f) in->boost = 1;
-			if (c->jumps == 1 && c->jumpTimer > 0.15f && c->jumpTimer < 0.3f) in->jumpPressed = 1;
+			if (c->jumps == 1 && c->jumpTimer > 0.15f && c->jumpTimer < 0.3f) { in->jumpPressed = 1; in->sx = in->sy = 0; } // Doppelsprung, kein Flip
 		} else {
 			c->botAerial = 0;
 			// zweiter Sprung als Flip Richtung Ball
@@ -628,9 +634,8 @@ static void botThink(Game* g, Car* c, float dt) {
 				} else if (c->jumpTimer > 0.8f) c->botWantDodge = 0;
 			} else if (c->dodgeTimer <= 0) {
 				// aufrecht landen
-				V2 up = car_up(c);
-				float err = wrapAngle(atan2f(up.y, up.x) - PI / 2);
-				in->sx = clampf(err * 1.6f, -1, 1);
+				// waagerecht ausrichten (Raeder nach unten)
+				in->sx = (float)c->face; in->sy = 0;
 				(void)fw;
 			}
 		}

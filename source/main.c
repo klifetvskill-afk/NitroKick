@@ -631,7 +631,7 @@ static void doHelp(u32 kDown) {
 	bottomBg();
 	header("Steuerung");
 	static const char* lines[] = {
-		"Schiebepad:  Fahren. In der Luft: Auto drehen.",
+		"Schiebepad:  Fahren. Luft: Nase zeigt zum Stick.",
 		"   Gedrueckt halten = an Wand und Decke fahren.",
 		"A:  Springen. Nochmal A = Doppelsprung.",
 		"   A + Richtung in der Luft = Flip (Schuss!)",
