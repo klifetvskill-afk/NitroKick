@@ -82,6 +82,7 @@ int lvl_raycast(V3 a, V3 b, float* t) {
 		float top;
 		if (c->type == C_WALL) top = fmaxf(fmaxf(c->c[0], c->c[1]), fmaxf(c->c[2], c->c[3]));
 		else if (c->type == C_TREE) top = c->lvl * LVLH + 2.5f;
+		else if (c->type == C_PILLAR && c->ch != 'T') top = c->lvl * LVLH + 0.4f; // Schalter/Pfosten: nur der Sockel
 		else if (lvl_is_solid(c->type)) top = c->lvl * LVLH + (c->type == C_GRAVE || c->type == C_BLOCK ? 1.2f : 4.0f);
 		else if (c->type == C_PIT) top = -100;
 		else top = bilerp(c->c, q.x / CS - cx, q.z / CS - cz);
@@ -101,7 +102,7 @@ static int typeOf(char ch, int* lvl) {
 	*lvl = -99;
 	switch (ch) {
 	case '#': return C_WALL;
-	case '.': case '-': *lvl = 0; return C_FLOOR;
+	case '.': case '-': case '`': *lvl = 0; return C_FLOOR;
 	case ',': case '=': *lvl = 1; return C_FLOOR;
 	case ';': *lvl = 2; return C_FLOOR;
 	case ':': *lvl = 3; return C_FLOOR;
@@ -216,7 +217,7 @@ static void computeHeights(void) {
 			}
 			float base = c->lvl * LVLH;
 			if (c->type == C_WATER || c->type == C_LAVA) base -= 0.5f;
-			float amp = (th->outdoor && c->type == C_FLOOR && c->ch != '-') ? th->rough : 0;
+			float amp = (th->outdoor && c->type == C_FLOOR && c->ch != '-') ? th->rough * (c->ch == '`' ? 0.6f : 1) : 0;
 			for (int k = 0; k < 4; k++) {
 				// Rauschen nur, wenn alle angrenzenden Zellen dieselbe Ebene haben (keine Spalten an Kanten)
 				float n = 0;
@@ -487,6 +488,7 @@ static void buildChunk(int chx, int chz) {
 			int tile = th->floorTex;
 			unsigned alb = th->floorTint;
 			if (c->ch == '-') tile = th->pathTex;
+			else if (c->ch == '`') tile = TX_ASH;
 			else if (c->lvl > 0 && c->type == C_FLOOR) tile = th->raisedTex;
 			if (c->type == C_RAMP) tile = th->outdoor ? th->pathTex : th->raisedTex;
 			if (c->type == C_WARP) alb = col_mul(alb, 0.6f);

@@ -583,7 +583,9 @@ static void objectsUpdate(float dt) {
 		case O_PORTAL:
 			if (distXZ(o->p, p->p) < 1.2f && g.pendMap < 0 && o->t > 1.0f) {
 				// zurueck zum Eingang des Dungeons in der Oberwelt
-				int w = g_lv.id == MAP_FOREST ? 0 : g_lv.id == MAP_CRYPT ? 1 : g_lv.id == MAP_ASH ? 2 : 3;
+				// Eingang dieses Dungeons in der Oberwelt: der Durchgang, der hierher fuehrt
+				int w = 0;
+				for (int k = 0; k < 4; k++) if (g_maps[MAP_OVER].warps[k].map == g_lv.id) { w = k; break; }
 				g.pendMap = MAP_OVER; g.pendWarp = w; g.pendMode = SP_WARP; g.fadeDir = 1;
 			}
 			if (frand() < 0.3f) fx_part(v3add(o->p, v3(frs() * 0.8f, 0.2f, frs() * 0.8f)), v3(0, 2.0f, 0), 0x8060FF, 0.25f, 1.0f, 1, 0);

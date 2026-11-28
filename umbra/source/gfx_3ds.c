@@ -2,6 +2,7 @@
 #include <3ds.h>
 #include <citro3d.h>
 #include <string.h>
+#include <stdlib.h>
 #include "gfx.h"
 #include "tex.h"
 #include "vshader_shbin.h"
@@ -95,6 +96,8 @@ void gfx_upload(Mesh* m) {
 	if (!m->gpu) return;
 	memcpy(m->gpu, m->v, sz);
 	GSPGPU_FlushDataCache(m->gpu, sz);
+	// CPU-Kopie wird nicht mehr gebraucht (Logik nutzt das Zellraster): Speicher sparen
+	free(m->v); m->v = NULL; m->cap = 0;
 }
 
 void gfx_release(Mesh* m) {

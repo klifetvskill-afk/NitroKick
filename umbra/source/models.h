@@ -11,7 +11,7 @@ typedef struct {
 	float legL, legR, kneeL, kneeR;
 	float wpn, shd;           // Klinge / Schild relativ zur Hand
 	float cape;
-	int hideWeapon;
+	int hideWeapon, bowL;
 } Pose;
 
 // Objektmodelle

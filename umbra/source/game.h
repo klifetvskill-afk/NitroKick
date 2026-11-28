@@ -22,6 +22,7 @@ typedef struct {
 	float t, cool, hurtT, aux, aux2, walkPh, flash, barrier;
 	V3 home, tgt;
 	V3 tip, base;
+	unsigned light; float lightT;
 } Actor;
 
 enum { PR_ARROW, PR_EARROW, PR_ORB, PR_BOMB, PR_FIRE, PR_WAVE, PR_HOOK };
@@ -37,6 +38,7 @@ typedef struct {
 	int type, alive, cx, cz, idx, group, param, state, axis;
 	float t, anim;
 	V3 p;
+	unsigned light; // zwischengespeichertes Licht (0 = noch nicht berechnet)
 } Obj;
 
 enum {
@@ -76,7 +78,7 @@ typedef struct {
 #define MAX_OBJ 160
 
 // Ereignisse fuer die Oberflaeche
-enum { UI_NONE, UI_REST, UI_DIALOG, UI_DEAD, UI_ENDING, UI_ITEMGET };
+enum { UI_NONE, UI_REST, UI_DIALOG, UI_DEAD, UI_ENDING, UI_ITEMGET, UI_SHOP };
 
 typedef struct {
 	SaveData sv;

@@ -4,6 +4,7 @@
 #include <string.h>
 
 static float s_aHeld, s_flick;
+static int s_aUsed, s_aTap, s_sprintOK = 1; // A: kurz = Rolle, halten = Rennen
 static int s_objHitDone;
 
 float player_damage_out(void) { return 16 + g.sv.str * 3.2f; }
@@ -196,7 +197,7 @@ static V3 aimAssist(V3 from, float yaw, float pitch) {
 		V3 d = v3sub(t, from); float l = v3len(d);
 		if (l > 34) continue;
 		d = v3scale(d, 1 / l);
-		float ang = acosf(clampf(v3dot(d, dir), -1, 1));
+		float ang = acosf(clampf(v3dot(d, dir), -1, 1)) * 0.08f; // Schalter: grosszuegig und bevorzugt
 		if (ang < best) { best = ang; res = d; }
 	}
 	for (int i = 0; i < g.nact; i++) {
@@ -236,7 +237,14 @@ void player_update(float dt, const Input* in) {
 	if (p->parryT > 0) p->parryT -= dt;
 	if (p->flash > 0) p->flash -= dt;
 	if (p->staDelay > 0) p->staDelay -= dt;
-	s_aHeld = (in->held & IN_A) ? s_aHeld + dt : 0;
+	// A kurz antippen = Rolle (beim Loslassen), A halten = Rennen
+	s_aTap = 0;
+	if (in->down & IN_A) { s_aHeld = 0; s_aUsed = 0; }
+	if (in->held & IN_A) s_aHeld += dt;
+	else {
+		if (s_aHeld > 0 && s_aHeld < 0.25f && !s_aUsed) s_aTap = 1;
+		s_aHeld = 0;
+	}
 
 	if (p->st == PS_DEAD) { p->kv = v3scale(p->kv, 0.9f); return; }
 
@@ -285,7 +293,9 @@ void player_update(float dt, const Input* in) {
 	case PS_MOVE: {
 		p->blocking = (in->held & IN_R) != 0;
 		if (in->down & IN_R) p->parryT = 0.2f;
-		int canSprint = s_aHeld > 0.28f && mag > 0.3f && p->sta > 0 && !p->blocking;
+		if (p->sta <= 0) s_sprintOK = 0;
+		if (p->sta > game_max_sta() * 0.3f || !(in->held & IN_A)) s_sprintOK = 1;
+		int canSprint = s_aHeld >= 0.25f && !s_aUsed && mag > 0.3f && p->sta > 0 && s_sprintOK && !p->blocking;
 		p->sprint = canSprint;
 		float speed = (p->blocking ? 1.9f : (canSprint ? 6.8f : 4.4f)) * mag;
 		if (g.ui == UI_DIALOG) speed = 0;
@@ -297,10 +307,9 @@ void player_update(float dt, const Input* in) {
 			if (game_try_push(mv, dt)) vel = v3scale(vel, 0.2f);
 		} else if (p->lock >= 0) p->yaw = turnTo(p->yaw, yawTo(p->p, g.act[p->lock].p), dt * 10);
 		if (canSprint) { p->sta -= 14 * dt; p->staDelay = 0.3f; }
-		if (in->down & IN_A) {
-			if (g.interact >= 0) game_do_interact();
-			else if (p->sta > 0) startRoll(mv);
-		} else if (in->down & IN_B) {
+		if ((in->down & IN_A) && g.interact >= 0) { game_do_interact(); s_aUsed = 1; }
+		else if (s_aTap && p->sta > 0) startRoll(mv);
+		else if (in->down & IN_B) {
 			int r = riposteCandidate();
 			if (r >= 0) {
 				p->st = PS_RIPOSTE; p->t = 0; p->riposte = r; p->yaw = yawTo(p->p, g.act[r].p);
@@ -338,7 +347,7 @@ void player_update(float dt, const Input* in) {
 			swingHits(2.0f, 1.25f, dmg, c == 2 ? 22 : 15);
 		}
 		if ((in->down & IN_B) && p->t > 0.12f) p->buffered = 1;
-		if (p->t > w + a && (in->down & IN_A) && p->sta > 0) { startRoll(mv); break; }
+		if (p->t > w + a && (in->down & IN_A) && p->sta > 0) { startRoll(mv); s_aUsed = 1; break; }
 		if (p->t >= T * 0.72f && p->buffered && c < 2 && p->sta > 0) { startAttack(c + 1); break; }
 		if (p->t >= T) { p->st = PS_MOVE; p->t = 0; p->combo = 0; }
 	} break;
@@ -407,7 +416,7 @@ void player_update(float dt, const Input* in) {
 			p->st = PS_MOVE; p->t = 0;
 			g.cam.yaw = p->aimYaw; g.cam.pitch = 0.3f;
 		}
-		if (in->down & IN_A) { p->st = PS_MOVE; startRoll(mv); }
+		if (in->down & IN_A) { p->st = PS_MOVE; startRoll(mv); s_aUsed = 1; }
 	} break;
 	case PS_THROW:
 		if (p->t - dt < 0.22f && p->t >= 0.22f) {

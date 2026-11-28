@@ -11,6 +11,7 @@ typedef struct {
 	V3 tipLocal, baseLocal;
 } Hum;
 static Hum s_hum[HM_COUNT];
+static Mesh s_bow; // Bogen fuer den Helden (linke Hand)
 
 typedef struct { Mesh body, head, leg, tail, extra; float legLen, bodyY, bodyLen; } Quad;
 static Quad s_quad[QM_COUNT];
@@ -52,6 +53,21 @@ static void buildHum(int id, float s, unsigned skin, unsigned tunic, unsigned pa
 		mesh_box(&h->torso, v3(-0.21f * s, 0.02f * s, -0.14f * s), v3(0.21f * s, 0.09f * s, 0.14f * s), 0x4A3020);
 		mesh_box(&h->torso, v3(-0.04f * s, 0.02f * s, 0.135f * s), v3(0.04f * s, 0.09f * s, 0.15f * s), 0xC8A040);
 	}
+	if (id == HM_HERO) {
+		unsigned leather = 0x6A4224, buckle = 0xC8A040;
+		// Schraeggurt vorn und hinten (rechte Schulter -> linke Huefte)
+		mesh_beam(&h->torso, v3(-0.2f * s, 0.54f * s, 0.12f * s), v3(0.2f * s, 0.08f * s, 0.155f * s), 0.024f * s, leather);
+		mesh_beam(&h->torso, v3(-0.2f * s, 0.54f * s, -0.12f * s), v3(0.2f * s, 0.08f * s, -0.155f * s), 0.024f * s, leather);
+		mesh_box(&h->torso, v3(-0.03f * s, 0.3f * s, 0.15f * s), v3(0.03f * s, 0.36f * s, 0.17f * s), buckle);
+		// Schildhalter auf dem Ruecken
+		mesh_box(&h->torso, v3(-0.07f * s, 0.25f * s, -0.18f * s), v3(0.07f * s, 0.4f * s, -0.15f * s), leather);
+		// Schwertscheide links an der Huefte
+		mesh_beam(&h->torso, v3(0.22f * s, 0.06f * s, 0.02f * s), v3(0.26f * s, -0.55f * s, -0.18f * s), 0.035f * s, 0x4A2C18);
+		mesh_box(&h->torso, v3(0.2f * s, -0.01f * s, -0.02f * s), v3(0.29f * s, 0.07f * s, 0.06f * s), buckle);
+		// Kragen und Saum der Tunika
+		mesh_cyl_y2(&h->torso, v3(0, 0.5f * s, 0), 0.17f * s, 0.12f * s, 0.07f * s, 8, col_mul(tunic, 0.75f), 0);
+		mesh_cyl_y2(&h->torso, v3(0, -0.16f * s, 0), 0.25f * s, 0.21f * s, 0.18f * s, 8, tunic, 0);
+	}
 	if (id == HM_KNIGHT || id == HM_COLOSSUS) {
 		// Schulterpanzer
 		mesh_ellipsoid(&h->torso, v3(-0.3f * s, 0.5f * s, 0), v3(0.16f * s, 0.1f * s, 0.16f * s), 6, 3, metal);
@@ -72,7 +88,7 @@ static void buildHum(int id, float s, unsigned skin, unsigned tunic, unsigned pa
 	up(&h->torso);
 	// Kopf
 	mesh_init(&h->head);
-	float hr = 0.15f * s;
+	float hr = (id == HM_HERO ? 0.165f : 0.15f) * s;
 	V3 hc = v3(0, 0.17f * s, 0);
 	if (rock) {
 		mesh_box(&h->head, v3(-0.16f * s, 0.02f * s, -0.14f * s), v3(0.16f * s, 0.3f * s, 0.16f * s), skin);
@@ -90,8 +106,14 @@ static void buildHum(int id, float s, unsigned skin, unsigned tunic, unsigned pa
 	}
 	switch (headType) {
 	case 0: // Haar
-		mesh_ellipsoid(&h->head, v3(0, hc.y + 0.05f * s, -0.02f * s), v3(hr * 1.02f, hr * 0.85f, hr * 1.05f), 8, 4, hair);
-		mesh_box(&h->head, v3(-hr, hc.y - 0.06f * s, -hr * 1.05f), v3(hr, hc.y + 0.06f * s, -hr * 0.4f), hair);
+		mesh_ellipsoid(&h->head, v3(0, hc.y + 0.05f * s, -0.02f * s), v3(hr * 1.04f, hr * 0.88f, hr * 1.06f), 8, 4, hair);
+		if (id == HM_HERO) {
+			// halblang: runder Hinterkopf bis in den Nacken, Straehnen seitlich, Pony
+			mesh_ellipsoid(&h->head, v3(0, hc.y - 0.04f * s, -0.035f * s), v3(hr * 1.08f, hr * 1.25f, hr * 0.98f), 8, 6, hair);
+			for (int sd = -1; sd <= 1; sd += 2)
+				mesh_ellipsoid(&h->head, v3(sd * hr * 0.86f, hc.y - 0.06f * s, 0.01f * s), v3(hr * 0.26f, hr * 0.85f, hr * 0.55f), 6, 4, hair);
+			mesh_ellipsoid(&h->head, v3(0, hc.y + 0.1f * s, hr * 0.72f), v3(hr * 0.95f, hr * 0.32f, hr * 0.35f), 8, 4, hair);
+		} else mesh_box(&h->head, v3(-hr, hc.y - 0.06f * s, -hr * 1.05f), v3(hr, hc.y + 0.06f * s, -hr * 0.4f), hair);
 		break;
 	case 1: // Helm mit Visier
 		mesh_ellipsoid(&h->head, v3(0, hc.y + 0.02f * s, 0), v3(hr * 1.12f, hr * 1.12f, hr * 1.12f), 8, 5, metal);
@@ -268,7 +290,11 @@ void hum_draw(int model, const Pose* ps, V3 pos, float yaw, float scale, unsigne
 			if (tip) *tip = m4point(&wm, h->tipLocal);
 			if (base) *base = m4point(&wm, h->baseLocal);
 		} else if (side && tip) { *tip = m4point(&hand, v3(0, 0, 0)); if (base) *base = *tip; }
-		if (!side && h->hasShield) {
+		if (!side && ps->bowL) {
+			M4 br = m4rotX(ps->shd);
+			M4 bm = m4mul(&hand, &br);
+			gfx_draw(&s_bow, &bm, tint, alpha, 1);
+		} else if (!side && h->hasShield) {
 			M4 sr = m4rotX(ps->shd);
 			M4 st = m4translate(0, 0.12f, 0.02f);
 			M4 sm = m4mul3(&hand, &sr, &st);
@@ -482,7 +508,7 @@ static void buildObjects(void) {
 
 void models_init(void) {
 	//         id           scale skin      tunic     pants     hair      metal     head weap shld cape capeCol   eye
-	buildHum(HM_HERO,     1.0f, 0xE8C0A0, 0x2E5A58, 0x4A4038, 0x5A3A22, 0xD0D0D8, 0, 1, 1, 1, 0x58606A, 0x203040);
+	buildHum(HM_HERO,     0.93f, 0xF0C8A8, 0x2A4E9A, 0x34405A, 0x4A2E1A, 0xD0D0D8, 0, 1, 1, 0, 0, 0x284060);
 	buildHum(HM_HUSK,     1.0f, 0x8A8478, 0x4A4438, 0x3A342C, 0x2A2420, 0x8A8070, 3, 1, 0, 0, 0, 0xFFB040);
 	buildHum(HM_ARCHER,   1.0f, 0xD8D0B8, 0x3A3028, 0x2A2420, 0x2A2420, 0x808080, 2, 2, 0, 0, 0, 0xFF4020);
 	buildHum(HM_KNIGHT,   1.25f, 0x707078, 0x4A4A55, 0x3A3A44, 0x505058, 0x8A8A98, 1, 3, 2, 1, 0x501818, 0xFF3020);
@@ -491,6 +517,13 @@ void models_init(void) {
 	buildHum(HM_MIRA,     1.0f, 0xE8C8B0, 0x5A5068, 0x484058, 0xC8C8D0, 0xC0C0C0, 3, 0, 0, 0, 0, 0x4060A0);
 	buildHum(HM_MERCHANT, 1.05f, 0xD8B090, 0x6A4A30, 0x4A3A28, 0x3A2A18, 0x909090, 3, 0, 0, 1, 0x704830, 0x302010);
 	buildHum(HM_SPIRIT,   1.0f, 0xA0C0FF, 0x6080C0, 0x5070B0, 0x6080C0, 0xA0C0FF, 1, 1, 0, 0, 0, 0xFFFFFF);
+	mesh_init(&s_bow);
+	for (int i = 0; i < 6; i++) {
+		float a0 = -1.1f + i * 0.37f, a1 = a0 + 0.37f;
+		mesh_beam(&s_bow, v3(0, sinf(a0) * 0.55f, cosf(a0) * 0.2f), v3(0, sinf(a1) * 0.55f, cosf(a1) * 0.2f), 0.022f, 0x6A4A30);
+	}
+	mesh_beam(&s_bow, v3(0, sinf(-1.1f) * 0.55f, cosf(-1.1f) * 0.2f), v3(0, sinf(1.12f) * 0.55f, cosf(1.12f) * 0.2f), 0.005f, 0xE0E0E0);
+	up(&s_bow);
 	buildQuad(QM_HOUND, 1.0f, 0x3A3438, 0x241E22, 0xFF3020);
 	buildQuad(QM_STAG, 2.6f, 0x5A4A38, 0x3A2A1C, 0x80FF60);
 	buildObjects();
