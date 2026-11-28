@@ -324,6 +324,7 @@ static void handleEvents(const Game* g, int loud) {
 	if (e & EV_GO) audio_play(SFX_GO, 0.9f);
 	if (e & EV_PAD) audio_play(SFX_PAD, 0.5f);
 	if (e & EV_END) audio_play(SFX_END, 1.0f);
+	if (e & EV_SPECIAL) { audio_play(SFX_BIGHIT, 1.0f); audio_play(SFX_GO, 0.8f); }
 }
 
 // ---------------------------------------------------------------- Steuerung im Spiel
@@ -380,6 +381,15 @@ static void drawTopHud(const Game* g) {
 		if (sc_ && sc_->team == g->lastGoalTeam)
 			text(200, 140, 0.6f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%s", sc_->human ? "Tor von dir!" : (sc_->team == 0 ? "Tor fuer Blau" : "Tor fuer Orange"));
 		else text(200, 140, 0.6f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "Eigentor!");
+	}
+	// Spezialschuss-Einblendung
+	if (g->calloutTimer > 0 && g->callout > 0 && g->state == ST_PLAY) {
+		static const char* names[5] = { "", "PURPLE SHOT!", "GOLD SHOT!", "KRITISCH!", "PINCH!" };
+		static const unsigned cols[5] = { 0, 0xC77DFF, 0xFFC93C, 0xFF6A4A, 0x7FF4FF };
+		float k = 1.4f - g->calloutTimer;
+		float sc = k < 0.15f ? 1.3f - k * 2 : 1.0f;
+		u32 col = hexc(cols[g->callout % 5], (u8)(255 * clampf(g->calloutTimer * 2, 0, 1)));
+		textShadow(200, 52, 1.1f * sc, col, C2D_AlignCenter, names[g->callout % 5]);
 	}
 	// Boost-Anzeige unten rechts
 	const Car* me = &g->cars[0];
@@ -631,15 +641,15 @@ static void doHelp(u32 kDown) {
 	bottomBg();
 	header("Steuerung");
 	static const char* lines[] = {
-		"Schiebepad:  Fahren. Luft: Nase zeigt zum Stick.",
-		"   Gedrueckt halten = an Wand und Decke fahren.",
-		"A:  Springen. Nochmal A = Doppelsprung.",
-		"   A + Richtung in der Luft = Flip (Schuss!)",
-		"B:  Boost (auch zum Fliegen)",
-		"Boost laedt sich am Boden von selbst auf.",
-		"Flip-Reset: mit allen Raedern auf dem Ball",
-		"   landen, dann hast du wieder einen Flip.",
-		"START:  Pause",
+		"Stick: Fahren / Luft: Nase zeigt zum Stick",
+		"A: Springen, nochmal = Doppelsprung/Flip",
+		"B: Boost (laedt am Boden auf)   START: Pause",
+		"PURPLE SHOT: springen, waehrend der",
+		"   Unterboden den Ball beruehrt",
+		"GOLD SHOT: springen, waehrend das Heck",
+		"   den Ball beruehrt",
+		"KRITISCH: Flip trifft sofort mit der Front",
+		"PINCH: Ball in Wand/Boden einklemmen",
 	};
 	for (int i = 0; i < 9; i++) text(12, 40 + i * 19, 0.45f, RGBA(220, 230, 250, 255), 0, "%s", lines[i]);
 	int back = button(110, 212, 100, 26, "Zurueck", 0, 0);

@@ -4,19 +4,19 @@
 
 const MapDef g_maps[NUM_MAPS] = {
 	{ "Stadion", "Klassische Arena bei Tag",
-	  30, 20, 7.0f, 5.0f, 6, 22, 17, 1.0f,
+	  35, 23, 7.5f, 5.0f, 7, 22, 17, 1.0f,
 	  0x6FBEF0, 0xD6EEFF, 0x3E9B4A, 0x358A41, 0x3A5578, 0x6F93C4, 0xE8EEF7, 0xF4F8FF, 0 },
 	{ "Neon-City", "Kleine Arena, schnelle Tore",
-	  26, 18, 7.0f, 5.0f, 7, 22, 17, 1.0f,
+	  30, 21, 7.5f, 5.0f, 7, 22, 17, 1.0f,
 	  0x120A2E, 0x4A1868, 0x1A1530, 0x231B40, 0x150F28, 0xFF2E9A, 0x29E6FF, 0x29E6FF, 1 },
 	{ "Wuestenarena", "Riesig und weit",
-	  34, 20, 7.5f, 5.0f, 6, 22, 17, 1.0f,
+	  39, 23, 8.0f, 5.0f, 7, 22, 17, 1.0f,
 	  0xF0A060, 0xFFE2A8, 0xD9B26F, 0xCBA25E, 0x8A5A33, 0xC47A3C, 0xFFF0D0, 0xFFF6E0, 2 },
 	{ "Eispalast", "Spiegelglatter Boden",
-	  30, 20, 7.0f, 5.0f, 6, 22, 17, 0.3f,
+	  35, 23, 7.5f, 5.0f, 7, 22, 17, 0.3f,
 	  0x9FD8FF, 0xF2FBFF, 0xD2EEFC, 0xBCE2F6, 0x4F82AD, 0x9FD3F5, 0xFFFFFF, 0x3A7BD5, 3 },
 	{ "Orbit", "Geringe Schwerkraft im All",
-	  30, 22, 7.5f, 5.0f, 7, 12, 8.5f, 1.0f,
+	  35, 25, 8.0f, 5.0f, 8, 12, 8.5f, 1.0f,
 	  0x04050C, 0x161A40, 0x3A3F55, 0x31354A, 0x1C2033, 0x7A5CFF, 0xB9A8FF, 0xB9A8FF, 4 },
 };
 
@@ -190,6 +190,7 @@ void game_kickoff(Game* g) {
 	g->ball.lastTouch = -1;
 	g->ball.lastTouchTeam = -1;
 	g->ball.hidden = 0;
+	g->ball.shot = SHOT_NONE;
 	for (int i = 0; i < g->npads; i++) g->pads[i].timer = 0;
 	g->state = ST_COUNTDOWN;
 	g->stateTimer = 3.0f;
@@ -312,6 +313,41 @@ static void carGroundCheck(Game* g, Car* c, float dt) {
 	c->grounded = 0;
 }
 
+
+// ---------------------------------------------------------------- Spezialschuesse
+static void setCallout(Game* g, int shot) { g->callout = shot; g->calloutTimer = 1.4f; g->events |= EV_SPECIAL; }
+
+static void shotBurst(Game* g, V2 at, unsigned col) {
+	for (int i = 0; i < 26; i++) {
+		float a = game_randf(&g->rng) * 2 * PI, sp = 5 + game_randf(&g->rng) * 9;
+		spawnParticle(g, v3(at.x, at.y, (game_randf(&g->rng) - 0.5f) * 1.5f), v3(cosf(a) * sp, sinf(a) * sp, (game_randf(&g->rng) - 0.5f) * 6),
+		              0.5f, 0.25f, col);
+	}
+}
+
+// Purple Shot: springen, waehrend die Unterseite den Ball beruehrt -> Ball schiesst vom Unterboden weg
+// Gold Shot:   springen, waehrend das Heck den Ball beruehrt       -> Ball schiesst nach hinten weg
+static void trySpecialShot(Game* g, Car* c) {
+	if (c->contactTimer <= 0 || (c->contactZone != 1 && c->contactZone != 2)) return;
+	Ball* b = &g->ball;
+	if (b->hidden) return;
+	V2 f = car_forward(c), u = car_up(c);
+	V2 dir;
+	float power;
+	int shot;
+	if (c->contactZone == 1) { dir = v2norm(v2sub(b->pos, c->pos)); if (v2dot(dir, u) > -0.3f) dir = v2scale(u, -1); power = 36; shot = SHOT_PURPLE; }
+	else { dir = v2norm(v2mad(v2scale(f, -1), u, 0.25f)); power = 42; shot = SHOT_GOLD; }
+	b->vel = v2add(v2scale(dir, power), v2scale(c->vel, 0.3f));
+	b->shot = shot;
+	b->lastTouch = (int)(c - g->cars);
+	b->lastTouchTeam = c->team;
+	c->contactTimer = 0;
+	setCallout(g, shot);
+	g->shake = fmaxf(g->shake, 0.35f);
+	g->eventPos = b->pos;
+	shotBurst(g, b->pos, shot == SHOT_PURPLE ? 0xC77DFF : 0xFFC93C);
+}
+
 // ---------------------------------------------------------------- Steuerung
 static void carControl(Game* g, Car* c, float dt) {
 	Input* in = &c->in;
@@ -327,8 +363,10 @@ static void carControl(Game* g, Car* c, float dt) {
 	if (c->jumps > 0) c->jumpTimer += dt;
 	if (c->grounded) c->airTime = 0; else c->airTime += dt;
 
+	if (c->contactTimer > 0) c->contactTimer -= dt;
 	// Sprung / Doppelsprung / Flip
 	if (in->jumpPressed) {
+		trySpecialShot(g, c);
 		if (c->grounded) {
 			c->vel = v2mad(c->vel, u, 9.5f);
 			c->pos = v2mad(c->pos, u, 0.06f);
@@ -476,16 +514,57 @@ static void carBall(Game* g, int ci) {
 	}
 	b->pos = v2mad(b->pos, n, pen * 0.85f);
 	c->pos = v2mad(c->pos, n, -pen * 0.15f);
+	// Kontaktzone fuer Purple/Gold Shots (kurzes Zeitfenster zum Springen)
+	if (ly < -CAR_HH * 0.5f && fabsf(lx) < CAR_HL) { c->contactZone = 1; c->contactTimer = 0.15f; }
+	else if (lx < -CAR_HL * 0.75f) { c->contactZone = 2; c->contactTimer = 0.15f; }
+	else if (lx > CAR_HL * 0.75f) { c->contactZone = 3; c->contactTimer = 0.15f; }
 	V2 vr = v2sub(b->vel, c->vel);
 	float vn = v2dot(vr, n);
 	if (vn < 0) {
 		b->vel = v2mad(b->vel, n, -vn * 1.5f);
 		float carN = fmaxf(0, v2dot(c->vel, n));
+		// Kritischer Schuss: Flip trifft ganz am Anfang mit der Front
+		int crit = c->dodgeTimer > 0.40f && lx > CAR_HL * 0.5f;
 		float extra = 1.5f + carN * 0.3f + (c->dodgeTimer > 0 ? 10.0f : 0.0f);
+		if (crit) extra = extra * 1.45f + 6;
 		b->vel = v2mad(b->vel, n, extra);
 		c->vel = v2mad(c->vel, n, vn * 0.12f);
 		float sp = v2len(b->vel);
-		if (sp > 40) b->vel = v2scale(b->vel, 40 / sp);
+		float cap = crit ? 52.0f : 40.0f;
+		if (sp > cap) b->vel = v2scale(b->vel, cap / sp);
+		b->shot = SHOT_NONE;
+		if (crit) {
+			b->shot = SHOT_CRIT;
+			setCallout(g, SHOT_CRIT);
+			g->shake = fmaxf(g->shake, 0.35f);
+			shotBurst(g, q, 0xFF5A3C);
+		}
+		// Pinch: Ball wird zwischen Auto und Wand/Boden eingeklemmt
+		float carSp = v2len(c->vel);
+		if (!crit && carSp > 9) {
+			for (int i = 0; i < g->nsegs; i++) {
+				Seg* sg = &g->segs[i];
+				V2 ap = v2sub(b->pos, sg->a);
+				float t = v2dot(ap, sg->d);
+				if (t < 0 || t > sg->len) continue;
+				float dist = v2dot(ap, sg->n);
+				if (dist > BALL_R + 0.35f || dist < 0) continue;
+				if (v2dot(n, sg->n) > -0.45f) continue;      // Auto drueckt den Ball in die Wand
+				V2 tan = v2mad(c->vel, sg->n, -v2dot(c->vel, sg->n));
+				if (v2len(tan) < 2) tan = v2scale(sg->d, signf(v2dot(c->vel, sg->d)));
+				tan = v2norm(tan);
+				b->vel = v2add(v2scale(tan, carSp * 1.7f + 12), v2scale(sg->n, 7));
+				float ps = v2len(b->vel);
+				if (ps > 56) b->vel = v2scale(b->vel, 56 / ps);
+				b->pos = v2mad(sg->a, sg->d, t);
+				b->pos = v2mad(b->pos, sg->n, BALL_R + 0.05f);
+				b->shot = SHOT_PINCH;
+				setCallout(g, SHOT_PINCH);
+				g->shake = fmaxf(g->shake, 0.4f);
+				shotBurst(g, b->pos, 0x6FF2FF);
+				break;
+			}
+		}
 		float strength = -vn + extra;
 		if (strength > 3) {
 			g->events |= strength > 16 ? EV_BIGHIT : EV_HIT;
@@ -728,6 +807,14 @@ void game_update(Game* g, float dt) {
 		}
 	}
 	updateParticles(g, dt);
+	if (g->calloutTimer > 0) g->calloutTimer -= dt;
+	if (g->ball.shot) {
+		static const unsigned shotCol[5] = { 0, 0xC77DFF, 0xFFC93C, 0xFF5A3C, 0x6FF2FF };
+		if (v2len(g->ball.vel) < 15 || g->ball.hidden) g->ball.shot = SHOT_NONE;
+		else for (int k = 0; k < 2; k++)
+			spawnParticle(g, v3(g->ball.pos.x + (game_randf(&g->rng) - 0.5f) * 1.6f, g->ball.pos.y + (game_randf(&g->rng) - 0.5f) * 1.6f, (game_randf(&g->rng) - 0.5f) * 1.6f),
+			              v3(-g->ball.vel.x * 0.1f, -g->ball.vel.y * 0.1f, 0), 0.45f, 0.3f, shotCol[g->ball.shot]);
+	}
 
 	switch (g->state) {
 	case ST_COUNTDOWN: {

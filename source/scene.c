@@ -594,7 +594,7 @@ void scene_camera_update(Camera* cam, const Game* g, float dt) {
 	for (int i = 0; i < g->ncars; i++) if (g->cars[i].human) me = &g->cars[i];
 	float bx = g->ball.pos.x, by = g->ball.pos.y;
 	float tx = me ? lerpf(me->pos.x, bx, cam->ballCam ? 0.8f : 0.55f) : bx;
-	float lim = fmaxf(0, g->map.W + g->map.GD - 15.0f);
+	float lim = fmaxf(0, g->map.W + g->map.GD - 0.6f * (g->map.H * 1.28f + 1.0f));
 	tx = clampf(tx, -lim, lim);
 	float hh = g->map.H * 0.5f;
 	float ty = hh - 0.5f + (by - hh) * 0.2f;
@@ -606,7 +606,8 @@ void scene_camera_update(Camera* cam, const Game* g, float dt) {
 		sx = sinf(g->gameTime * 71) * g->shake * 0.6f;
 		sy = cosf(g->gameTime * 59) * g->shake * 0.6f;
 	}
-	cam->eye = v3(cam->x + sx, cam->y + 1.5f + sy, 27.0f);
+	float cz = g->map.H * 1.28f + 1.0f;
+	cam->eye = v3(cam->x + sx, cam->y + 1.5f + sy, cz);
 	cam->target = v3(cam->x + sx, cam->y + sy, 0);
 }
 
@@ -637,7 +638,16 @@ static void drawWorld(const Game* g) {
 	if (!g->ball.hidden) {
 		M4 m = m4translate(g->ball.pos.x, g->ball.pos.y, 0), r = m4rotZ(g->ball.rot);
 		m = m4mul(&m, &r);
-		gfx_draw(&s_ball, &m, WHITE, 1, 1);
+		static const unsigned shotTint[5] = { 0xFFFFFF, 0xC77DFF, 0xFFC93C, 0xFF6A4A, 0x7FF4FF };
+		int sh = g->ball.shot % 5;
+		gfx_draw(&s_ball, &m, shotTint[sh], 1, sh ? 0 : 1); // Spezialschuss: Ball leuchtet
+		if (sh) {
+			float pz = 1.18f + 0.08f * sinf(g->gameTime * 30);
+			M4 sc = m4scale(pz, pz, pz), mm = m4mul(&m, &sc);
+			gfx_blend(1);
+			gfx_draw(&s_ball, &mm, shotTint[sh], 0.35f, 0);
+			gfx_blend(0);
+		}
 	}
 	// Partikel
 	for (int i = 0; i < MAX_PARTICLES; i++) {

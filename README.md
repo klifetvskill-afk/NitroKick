@@ -45,6 +45,10 @@ Falls der QR-Download nicht klappt: `NitroKick.cia` von der Releases-Seite auf d
 - Boost lädt sich automatisch auf, solange du am Boden (oder an der Wand) fährst.
 - **Flip-Reset:** Landest du in der Luft mit allen Rädern auf dem Ball, bekommst du deinen Flip zurück.
 - Autos fahren durcheinander hindurch (keine Kollisionen untereinander).
+- **Purple Shot:** springen, während die Unterseite des Autos den Ball berührt → Ball schießt lila leuchtend vom Unterboden weg.
+- **Gold Shot:** springen, während das Heck den Ball berührt → Ball schießt golden nach hinten weg.
+- **Kritischer Schuss:** Flip trifft den Ball ganz am Anfang mit der Front → extra Wucht.
+- **Pinch:** Ball mit Tempo zwischen Auto und Wand/Boden einklemmen → Ball schießt an der Wand entlang heraus.
 
 ## Selbst bauen
 Benötigt [devkitPro](https://devkitpro.org) mit `3ds-dev` (devkitARM, libctru, citro3d, citro2d).

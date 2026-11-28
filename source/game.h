@@ -54,6 +54,8 @@ typedef struct {
 	float jumpTimer;
 	int jumps;
 	int flipReset;     // Flip durch Radkontakt mit dem Ball zurueckbekommen
+	int contactZone;   // 1 = Unterseite, 2 = Heck, 3 = Front (fuer Purple/Gold Shots)
+	float contactTimer;
 	float airTime;
 	float noGround;
 	float dodgeTimer;
@@ -81,7 +83,8 @@ typedef struct {
 	int goals, shots, saves;
 } Car;
 
-typedef struct { V2 pos, vel; float rot; int lastTouch; int lastTouchTeam; int hidden; } Ball;
+enum { SHOT_NONE, SHOT_PURPLE, SHOT_GOLD, SHOT_CRIT, SHOT_PINCH };
+typedef struct { V2 pos, vel; float rot; int lastTouch; int lastTouchTeam; int hidden; int shot; } Ball; // shot: Leuchteffekt
 typedef struct { float x; int big; float timer; } Pad;
 typedef struct { V2 a, b, d, n; float len, tA, tB; } Seg; // tA/tB: erweiterter Bereich an konvexen Ecken
 
@@ -95,7 +98,7 @@ typedef struct {
 enum { ST_COUNTDOWN, ST_PLAY, ST_GOAL, ST_END };
 enum {
 	EV_HIT = 1, EV_GOAL = 2, EV_JUMP = 4, EV_BEEP = 8, EV_GO = 16,
-	EV_PAD = 32, EV_DODGE = 64, EV_END = 128, EV_WALL = 256, EV_BIGHIT = 512
+	EV_PAD = 32, EV_DODGE = 64, EV_END = 128, EV_WALL = 256, EV_BIGHIT = 512, EV_SPECIAL = 1024
 };
 
 typedef struct {
@@ -125,6 +128,8 @@ typedef struct {
 	unsigned events;
 	V2 eventPos;
 	float hitStrength;
+	int callout;          // zuletzt ausgeloester Spezialschuss (SHOT_*)
+	float calloutTimer;
 	float shake;
 	unsigned rng;
 	float gameTime;
