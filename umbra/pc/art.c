@@ -13,7 +13,7 @@ static void step(int n) { for (int i = 0; i < n; i++) game_update(1 / 60.0f, &no
 int main(int argc, char** argv) {
 	if (argc > 1) out = argv[1];
 	static unsigned atlas[TEX_SIZE * TEX_SIZE];
-	tex_generate(atlas); gfx_tex_init(atlas); models_init();
+	tex_generate(atlas); gfx_tex_init(atlas); { static unsigned ext[64 * 64]; tex_generate_extra(1, ext); gfx_tex_extra(1, ext); tex_generate_extra(2, ext); gfx_tex_extra(2, ext); } models_init();
 	memset(&none, 0, sizeof(none));
 	game_new(); g.bigT = 0;
 	// Banner: Held vor dem Turmplateau, Finsternis am Himmel

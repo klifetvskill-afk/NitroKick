@@ -454,6 +454,7 @@ static void buildChunk(int chx, int chz) {
 	Mesh* wm = &g_lv.water[chz * NCH + chx];
 	Mesh* lm = &g_lv.lava[chz * NCH + chx];
 	mesh_init(m); mesh_init(wm); mesh_init(lm);
+	wm->tex = 2; lm->tex = 1;
 	const Theme* th = g_lv.th;
 	for (int z = chz * CHUNK; z < (chz + 1) * CHUNK && z < g_lv.h; z++)
 		for (int x = chx * CHUNK; x < (chx + 1) * CHUNK && x < g_lv.w; x++) {
@@ -506,12 +507,17 @@ static void buildChunk(int chx, int chz) {
 				Mesh* tm = c->type == C_WATER ? wm : lm;
 				float ao1[4] = { 1, 1, 1, 1 };
 				if (c->type == C_LAVA) {
-					// unbeleuchtet, leuchtet selbst
-					float u, v;
-					const float st[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+					// unbeleuchtet, leuchtet selbst; Welt-UV fuer fliessende Textur
 					const int idx[6] = { 0, 1, 2, 0, 2, 3 };
-					for (int i = 0; i < 6; i++) { tile_uv(TX_LAVA, st[idx[i]][0], st[idx[i]][1], &u, &v); mesh_vert_uv(tm, p[idx[i]], v3(0, 1, 0), 0xFFFFFF, 1, u, v); }
-				} else quadB(tm, p[0], p[1], p[2], p[3], v3(0, 1, 0), ao1, 0xC0D8E0, TX_WATER, 0, 1);
+					for (int i = 0; i < 6; i++) mesh_vert_uv(tm, p[idx[i]], v3(0, 1, 0), 0xFFFFFF, 1, p[idx[i]].x / 5.0f, p[idx[i]].z / 5.0f);
+				} else {
+					const int idx[6] = { 0, 1, 2, 0, 2, 3 };
+					for (int i = 0; i < 6; i++) {
+						float r, gg, b;
+						bakeLight(p[idx[i]], v3(0, 1, 0), 1, &r, &gg, &b);
+						mesh_vert_uv(tm, p[idx[i]], v3(0, 1, 0), col_rgb(0.75f * r + 0.15f, 0.85f * gg + 0.15f, 0.9f * b + 0.18f), 1, p[idx[i]].x / 6.0f, p[idx[i]].z / 6.0f);
+					}
+				}
 				// Becken-Grund unter Wasser
 				if (c->type == C_WATER) {
 					V3 q[4]; for (int k = 0; k < 4; k++) q[k] = v3(p[k].x, p[k].y - 1.0f, p[k].z);

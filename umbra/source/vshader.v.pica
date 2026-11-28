@@ -1,6 +1,6 @@
 ; Umbra Vertex-Shader: Position, Normale, Farbe, Texturkoordinate, Beleuchtung + Nebelfaktor (in Alpha)
 .fvec projection[4], modelView[4]
-.fvec lightVec, material, lightParams, fogParams
+.fvec lightVec, material, lightParams, fogParams, hemiUp, uvParams
 
 .constf myconst(0.0, 1.0, -1.0, 0.5)
 ; Skalen fuer gepackte Attribute: Normale (Byte), Farbe (Byte), Texturkoordinate (Short)
@@ -42,11 +42,22 @@
 	rsq r3.x, r3.x
 	mul r2.xyz, r2.xyz, r3.xxx
 
-	; Licht = min(1, ambient + diffus * max(0, n.l))
+	; Licht = ambient + diffus * max(0, n.l) + Himmel/Boden * (n.oben) + Kante * (1 - |n.z|)^2
 	dp3 r4.x, lightVec, r2
 	max r4.x, zeros, r4.x
 	mul r4.x, lightParams.yyyy, r4.x
 	add r4.x, lightParams.xxxx, r4.x
+	dp3 r4.y, hemiUp, r2
+	mul r4.y, lightParams.zzzz, r4.y
+	add r4.x, r4.x, r4.y
+	mul r10.x, negs, r2.z
+	max r10.x, r2.z, r10.x
+	mul r10.x, negs, r10.x
+	add r10.x, ones, r10.x
+	mul r10.x, r10.x, r10.x
+	mul r10.x, lightParams.wwww, r10.x
+	add r4.x, r4.x, r10.x
+	max r4.x, zeros, r4.x
 	min r4.x, ones, r4.x
 
 	mul r9, scales.yyyy, inclr
@@ -64,6 +75,9 @@
 	add r7.x, ones, r7.x
 	mul r5.w, r5.w, r7.x
 	mov outclr, r5
-	mul outtc0, scales.zzzz, intc
+	mul r11.xy, uvParams.xy, intc
+	add r11.xy, uvParams.zw, r11.xy
+	mov r11.zw, zeros
+	mov outtc0, r11
 	end
 .end

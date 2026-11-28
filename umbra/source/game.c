@@ -36,13 +36,35 @@ int obj_done(int idx) { return (g.sv.done[g.sv.map][idx >> 5] >> (idx & 31)) & 1
 void obj_set_done(int idx) { g.sv.done[g.sv.map][idx >> 5] |= 1u << (idx & 31); }
 int game_shrine_lit(int map, int idx) { return (g.sv.lit[map] >> idx) & 1; }
 
-void fx_part(V3 p, V3 v, unsigned col, float size, float life, int add, float grav) {
-	for (int i = 0; i < MAX_PART; i++) {
+static int s_ptNext;
+Part* fx_new(int type, V3 p, V3 v, unsigned col, float size, float life, int add, float grav) {
+	for (int k = 0; k < MAX_PART; k++) {
+		int i = (s_ptNext + k) % MAX_PART;
 		Part* q = &g.pt[i];
 		if (q->life > 0) continue;
-		q->p = p; q->v = v; q->col = col; q->size = size; q->life = q->max = life; q->add = add; q->grav = grav;
-		return;
+		s_ptNext = i + 1;
+		q->p = p; q->v = v; q->col = col; q->size = size; q->life = q->max = life; q->add = (unsigned char)add; q->grav = grav;
+		q->type = (unsigned char)type; q->rot = frand() * 6.28f;
+		return q;
 	}
+	return NULL;
+}
+void fx_part(V3 p, V3 v, unsigned col, float size, float life, int add, float grav) { fx_new(PT_SOFT, p, v, col, size, life, add, grav); }
+void fx_spark(V3 p, int n, unsigned col, float speed) {
+	for (int i = 0; i < n; i++) {
+		V3 v = v3scale(v3norm(v3(frs(), frs() * 0.6f + 0.5f, frs())), speed * (0.5f + frand()));
+		fx_new(PT_SPARK, p, v, col, 0.025f + 0.02f * frand(), 0.18f + 0.22f * frand(), 1, 14);
+	}
+}
+void fx_ring(V3 p, float r, unsigned col) { fx_new(PT_RING, p, v3(0, 0, 0), col, r, 0.45f, 1, 0); }
+void fx_smoke(V3 p, int n, unsigned col, float size) {
+	for (int i = 0; i < n; i++)
+		fx_new(PT_SMOKE, v3add(p, v3(frs() * size * 0.5f, frand() * size * 0.3f, frs() * size * 0.5f)), v3(frs() * 0.8f, 0.4f + frand() * 0.8f, frs() * 0.8f), col, size * (0.6f + 0.5f * frand()), 0.8f + 0.7f * frand(), 0, -0.3f);
+}
+void fx_flash(V3 p, float size, unsigned col) { fx_new(PT_SOFT, p, v3(0, 0, 0), col, size, 0.12f, 1, 0); }
+void fx_glut(V3 p, int n) {
+	for (int i = 0; i < n; i++)
+		fx_new(PT_GLUT, v3add(p, v3(frs() * 0.4f, 0.8f + frand() * 0.6f, frs() * 0.4f)), v3(frs() * 3, 2 + frand() * 3, frs() * 3), 0x50FFB0, 0.14f, 2.5f, 1, 0);
 }
 void fx_burst(V3 p, int n, unsigned col, float speed, float size, float life, int add, float grav) {
 	for (int i = 0; i < n; i++) {
@@ -615,8 +637,11 @@ void game_hit_objects(V3 p, float r, int kind) {
 
 void game_explosion(V3 p, float r, float dmg) {
 	audio_play(SFX_EXPLODE, 1.0f);
-	fx_burst(p, 26, 0xFF9030, 6, 0.6f, 0.6f, 1, -2);
-	fx_burst(p, 14, 0x404040, 3, 0.9f, 1.2f, 0, -1);
+	fx_burst(p, 18, 0xFF9030, 6, 0.6f, 0.5f, 1, -2);
+	fx_flash(p, 3.2f, 0xFFE0A0);
+	fx_ring(v3(p.x, lvl_ground(p.x, p.z) + 0.1f, p.z), r * 1.3f, 0xFFB060);
+	fx_smoke(p, 10, 0x302820, 1.2f);
+	fx_spark(p, 16, 0xFFD080, 9);
 	g.cam.shake = fmaxf(g.cam.shake, 0.5f);
 	for (int i = 0; i < g.nact; i++) {
 		Actor* a = &g.act[i];
@@ -875,10 +900,29 @@ static void projUpdate(float dt) {
 }
 
 static void partUpdate(float dt) {
+	V3 chest = v3add(g.pl.p, v3(0, 1.1f, 0));
 	for (int i = 0; i < MAX_PART; i++) {
 		Part* q = &g.pt[i];
 		if (q->life <= 0) continue;
 		q->life -= dt;
+		switch (q->type) {
+		case PT_GLUT: {
+			// erst aufsteigen, dann zum Helden fliegen
+			float age = q->max - q->life;
+			if (age > 0.35f) {
+				V3 d = v3sub(chest, q->p);
+				float l = v3len(d);
+				if (l < 0.4f) { q->life = 0; fx_flash(chest, 0.3f, 0x60FFC0); continue; }
+				q->v = v3add(v3scale(q->v, 1 - dt * 4), v3scale(d, dt * 40 / (l + 0.5f)));
+			} else q->v = v3scale(q->v, 1 - dt * 3);
+		} break;
+		case PT_LEAF:
+			q->v.x += sinf(g.time * 3 + q->rot) * dt * 2; q->v.z += cosf(g.time * 2.3f + q->rot) * dt * 2;
+			q->v = v3scale(q->v, 1 - dt * 1.5f); q->rot += dt * 3;
+			break;
+		case PT_SMOKE: q->v = v3scale(q->v, 1 - dt * 1.2f); break;
+		default: break;
+		}
 		q->v.y -= q->grav * dt;
 		q->p = v3mad(q->p, q->v, dt);
 	}

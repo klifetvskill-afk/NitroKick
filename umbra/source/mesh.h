@@ -9,6 +9,7 @@ typedef struct {
 	int n, cap;
 	void* gpu;   // Backend-Daten (z.B. linearer Speicher auf dem 3DS)
 	V3 bmin, bmax; // Bounding-Box (mesh_bounds)
+	unsigned char tex; // 0 = Atlas, 1 = Lava, 2 = Wasser (eigene, kachelnde Textur mit Welt-UV)
 } Mesh;
 
 // Texturatlas: 4x4 Kacheln

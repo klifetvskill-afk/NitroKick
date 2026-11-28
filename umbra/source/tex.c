@@ -3,7 +3,7 @@
 #include <math.h>
 
 static unsigned* s_img;
-static int s_ox, s_oy;
+static int s_ox, s_oy, s_stride = TEX_SIZE, s_extra = 0;
 
 static float hsh(int x, int y, int s) {
 	unsigned h = (unsigned)x * 374761393u + (unsigned)y * 668265263u + (unsigned)s * 2246822519u;
@@ -31,7 +31,7 @@ static float fbm(float px, float py, int f, int oct, int s) {
 }
 static void put(int x, int y, float r, float g, float b, float a) {
 	int R = (int)(clampf(r, 0, 1) * 255), G = (int)(clampf(g, 0, 1) * 255), B = (int)(clampf(b, 0, 1) * 255), A = (int)(clampf(a, 0, 1) * 255);
-	s_img[(s_oy + y) * TEX_SIZE + s_ox + x] = ((unsigned)R << 24) | (G << 16) | (B << 8) | A;
+	s_img[(s_oy + y) * s_stride + s_ox + x] = ((unsigned)R << 24) | (G << 16) | (B << 8) | A;
 }
 static void putc3(int x, int y, unsigned c, float k) { put(x, y, colR(c) * k, colG(c) * k, colB(c) * k, 1); }
 
@@ -126,7 +126,8 @@ static void gen_tile(int t) {
 			case TX_WATER: {
 				float w = fbm(x + 2 * sinf(y * 0.2f), y, 4, 3, 33);
 				float k = 0.6f + 0.5f * w;
-				put(x, y, 0.10f * k, 0.25f * k, 0.32f * k, 1);
+				float caust = s_extra ? powf(1 - fabsf(fbm(x, y, 4, 3, 71) - 0.5f) * 2, 12) : 0;
+				put(x, y, 0.10f * k + caust * 0.55f, 0.25f * k + caust * 0.6f, 0.32f * k + caust * 0.6f, 1);
 			} break;
 			case TX_OBSID: {
 				float e = bricks(x, y, 32, 32, &id);
@@ -167,8 +168,14 @@ static void gen_tile(int t) {
 		}
 }
 
+void tex_generate_extra(int which, unsigned* rgba64) {
+	s_img = rgba64; s_stride = 64; s_ox = s_oy = 0; s_extra = 1;
+	gen_tile(which == 1 ? TX_LAVA : TX_WATER);
+	s_stride = TEX_SIZE; s_extra = 0;
+}
+
 void tex_generate(unsigned* rgba) {
-	s_img = rgba;
+	s_img = rgba; s_stride = TEX_SIZE;
 	for (int t = 0; t < TX_COUNT; t++) {
 		s_ox = (t & 3) * 64; s_oy = (t >> 2) * 64;
 		gen_tile(t);

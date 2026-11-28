@@ -94,7 +94,7 @@ void enemy_damage(Actor* a, float dmg, float poiseDmg, V3 from, int kind) {
 	case A_KNIGHT:
 		if (kind == 0 && poiseDmg < 40 && rel < 1.1f && (a->st == ES_CHASE || a->st == ES_IDLE)) {
 			audio_play(SFX_BLOCK, 0.9f);
-			fx_burst(v3add(a->p, v3(sinf(a->yaw) * 0.6f, 1.3f, cosf(a->yaw) * 0.6f)), 8, 0xFFD080, 3, 0.12f, 0.3f, 1, 6);
+			fx_spark(v3add(a->p, v3(sinf(a->yaw) * 0.6f, 1.3f, cosf(a->yaw) * 0.6f)), 12, 0xFFD080, 7);
 			p->kv = v3scale(v3norm(v3sub(p->p, a->p)), 3);
 			p->sta -= 12; p->staDelay = 0.6f;
 			a->cool = fminf(a->cool, 0.2f);
@@ -156,12 +156,21 @@ void enemy_damage(Actor* a, float dmg, float poiseDmg, V3 from, int kind) {
 	audio_play(SFX_HIT, 0.8f);
 	{
 		unsigned col = a->type == A_ARCHER || a->type == A_BONE ? 0xE8E0C8 : (a->type == A_UMBRA || a->type == A_SHADE ? 0x9050FF : (a->type == A_COLOSSUS ? 0xFF8030 : (a->type == A_STAG ? 0x80C040 : 0x701010)));
-		fx_burst(v3add(a->p, v3(0, actor_height(a) * 0.5f, 0)), 8, col, 3, 0.15f, 0.5f, a->type == A_UMBRA || a->type == A_COLOSSUS, 8);
+		V3 hp = v3add(a->p, v3(0, actor_height(a) * 0.55f, 0));
+		V3 toward = v3norm(v3sub(from, hp)); toward.y = 0;
+		hp = v3mad(hp, toward, actor_radius(a) * 0.7f);
+		int armored = a->type == A_KNIGHT || a->type == A_COLOSSUS || a->type == A_ARCHER || a->type == A_BONE;
+		fx_spark(hp, isBoss(a) ? 14 : 9, armored ? 0xFFE0A0 : 0xFFF0E0, isBoss(a) ? 8 : 6);
+		fx_burst(hp, 6, col, 3, 0.12f, 0.45f, a->type == A_UMBRA || a->type == A_COLOSSUS, 9);
+		fx_flash(hp, isBoss(a) ? 1.4f : 0.8f, 0xFFF4E0);
+		if (kind == 4 || poiseDmg >= 40) fx_ring(v3(a->p.x, a->p.y + 0.1f, a->p.z), 2.0f, 0xFFE0B0);
 	}
 	if (a->hp <= 0) {
 		a->hp = 0;
 		setSt(a, ES_DYING);
 		dieFx(a);
+		fx_smoke(v3add(a->p, v3(0, actor_height(a) * 0.4f, 0)), isBoss(a) ? 16 : 6, a->type == A_COLOSSUS ? 0x403020 : 0x1A1420, isBoss(a) ? 1.6f : 0.7f);
+		if (GLUT[a->type]) fx_glut(a->p, GLUT[a->type] > 500 ? 18 : (3 + GLUT[a->type] / 40));
 		audio_play(isBoss(a) ? SFX_ROAR : SFX_EDIE, 1.0f);
 		if (GLUT[a->type]) {
 			g.sv.glut += GLUT[a->type];
@@ -392,7 +401,10 @@ static void eruptions(Actor* a, float dt, float period, unsigned col) {
 	a->aux2 -= dt;
 	if (a->aux2 <= 0 && a->tgt.y > -500) {
 		// Ausbruch
-		fx_burst(v3add(a->tgt, v3(0, 0.2f, 0)), 18, col, 5, 0.3f, 0.7f, 1, 9);
+		fx_burst(v3add(a->tgt, v3(0, 0.2f, 0)), 14, col, 5, 0.3f, 0.7f, 1, 9);
+		fx_ring(v3add(a->tgt, v3(0, 0.08f, 0)), 2.0f, col);
+		fx_smoke(v3add(a->tgt, v3(0, 0.3f, 0)), 4, a->type == A_STAG ? 0x304020 : 0x402010, 0.8f);
+		a->erupt = 0.8f; a->eruptP = a->tgt; // Ausbruch sichtbar (Dornen im Renderer)
 		areaHit(a->tgt, 1.7f, 24, 5, 1);
 		a->tgt.y = -1000;
 		a->aux2 = period;
@@ -441,7 +453,9 @@ static void stag(Actor* a, float dt) {
 		if (frand() < 0.5f) fx_part(v3add(a->p, v3(frs(), 0.1f, frs())), v3(0, 1, 0), 0x806040, 0.3f, 0.5f, 0, 1);
 		if (hit && a->t > 0.15f) {
 			g.cam.shake = 0.7f; audio_play(SFX_EXPLODE, 0.8f);
-			fx_burst(v3add(a->p, v3mad(v3(0, 2, 0), fwdOf(a->yaw), 2)), 24, 0x908070, 5, 0.4f, 0.9f, 0, 9);
+			fx_burst(v3add(a->p, v3mad(v3(0, 2, 0), fwdOf(a->yaw), 2)), 16, 0x908070, 5, 0.4f, 0.9f, 0, 9);
+			fx_smoke(v3add(a->p, v3mad(v3(0, 1.5f, 0), fwdOf(a->yaw), 2.5f)), 8, 0x605548, 1.2f);
+			fx_spark(v3add(a->p, v3mad(v3(0, 2, 0), fwdOf(a->yaw), 2.5f)), 14, 0xFFE0A0, 8);
 			setSt(a, ES_STAGGER); a->aux2 = 2.8f;
 			game_msg("Der Hirsch ist benommen!");
 		} else if (a->t > 2.4f) setSt(a, ES_RECOVER);
@@ -450,7 +464,8 @@ static void stag(Actor* a, float dt) {
 		if (a->t > 0.85f && !a->done) {
 			a->done = 1;
 			g.cam.shake = 0.6f; audio_play(SFX_EXPLODE, 0.9f);
-			fx_burst(v3add(a->p, v3(0, 0.2f, 0)), 30, 0x908070, 7, 0.4f, 0.8f, 0, 8);
+			fx_burst(v3add(a->p, v3(0, 0.2f, 0)), 20, 0x908070, 7, 0.4f, 0.8f, 0, 8);
+			fx_smoke(v3add(a->p, v3(0, 0.3f, 0)), 10, 0x605548, 1.4f);
 		}
 		if (a->done) {
 			// Schockwelle: Ring
@@ -577,8 +592,10 @@ static void colossus(Actor* a, float dt) {
 				V3 c = v3mad(a->p, fwdOf(a->yaw), 4.2f);
 				areaHit(c, 3.6f, 44, 9, 1);
 				g.cam.shake = 0.8f; audio_play(SFX_EXPLODE, 1.0f);
-				fx_burst(v3add(c, v3(0, 0.2f, 0)), 30, 0xFF7020, 6, 0.4f, 0.8f, 1, 6);
-				fx_burst(v3add(c, v3(0, 0.2f, 0)), 20, 0x706050, 5, 0.5f, 1.0f, 0, 8);
+				fx_burst(v3add(c, v3(0, 0.2f, 0)), 24, 0xFF7020, 6, 0.4f, 0.8f, 1, 6);
+				fx_smoke(v3add(c, v3(0, 0.4f, 0)), 12, 0x504030, 1.6f);
+				fx_ring(v3add(c, v3(0, 0.1f, 0)), 4.5f, 0xFF8030);
+				fx_spark(v3add(c, v3(0, 0.3f, 0)), 18, 0xFFC060, 10);
 				a->aux = 3.2f; // Kern liegt frei
 				game_msg("Der Glutkern glüht - jetzt der Enterhaken!");
 			}
@@ -715,6 +732,7 @@ static void npc(Actor* a, float dt) {
 
 void enemy_update(Actor* a, float dt) {
 	a->t += dt;
+	if (a->erupt > 0) a->erupt -= dt;
 	if (a->flash > 0) a->flash -= dt;
 	if (a->type == A_NPC) { npc(a, dt); return; }
 	if (a->st == ES_STAGGER || a->st == ES_PARRIED || a->st == ES_DYING) {

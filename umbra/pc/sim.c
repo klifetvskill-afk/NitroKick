@@ -73,7 +73,7 @@ static int bossFight(int map, int bx, int bz, int useItems) {
 
 int main(void) {
 	static unsigned atlas[TEX_SIZE * TEX_SIZE];
-	tex_generate(atlas); gfx_tex_init(atlas); models_init();
+	tex_generate(atlas); gfx_tex_init(atlas); { static unsigned ext[64 * 64]; tex_generate_extra(1, ext); gfx_tex_extra(1, ext); tex_generate_extra(2, ext); gfx_tex_extra(2, ext); } models_init();
 	memset(&none, 0, sizeof(none));
 	game_new();
 	{

@@ -501,6 +501,9 @@ int main(int argc, char** argv) {
 		static unsigned atlas[TEX_SIZE * TEX_SIZE];
 		tex_generate(atlas);
 		gfx_tex_init(atlas);
+		static unsigned ext[64 * 64];
+		tex_generate_extra(1, ext); gfx_tex_extra(1, ext);
+		tex_generate_extra(2, ext); gfx_tex_extra(2, ext);
 	}
 	models_init();
 	cfgRead();

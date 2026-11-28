@@ -488,15 +488,119 @@ static void drawProj(void) {
 }
 
 static void drawParticles(void) {
-	for (int pass = 0; pass < 2; pass++) {
-		for (int i = 0; i < MAX_PART; i++) {
-			Part* q = &g.pt[i];
-			if (q->life <= 0 || q->add != pass) continue;
-			float k = q->life / q->max;
-			billboard(q->p, q->size * (pass ? (0.5f + 0.5f * k) : 1), q->col, pass ? k : k * 0.9f);
-			if (s_ndyn > MAXDYN - 20) flush(pass ? GM_ADD : GM_ALPHA);
+	float u, v; tile_uv(TX_WHITE, 0.5f, 0.5f, &u, &v);
+	// Rauch, Blaetter (transparent)
+	for (int i = 0; i < MAX_PART; i++) {
+		Part* q = &g.pt[i];
+		if (q->life <= 0) continue;
+		float k = q->life / q->max;
+		if (q->type == PT_SMOKE) billboard(q->p, q->size * (1.6f - 0.8f * k), q->col, 0.45f * k * fminf(1, (1 - k) * 6));
+		else if (q->type == PT_LEAF) {
+			V3 a = v3scale(v3add(v3scale(s_right, cosf(q->rot)), v3scale(s_up, sinf(q->rot))), q->size);
+			V3 b = v3scale(v3add(v3scale(s_right, -sinf(q->rot)), v3scale(s_up, cosf(q->rot))), q->size * 0.5f);
+			dv(v3sub(q->p, a), q->col, k, u, v); dv(v3add(q->p, b), q->col, k, u, v); dv(v3add(q->p, a), q->col, k, u, v);
+			dv(v3sub(q->p, a), q->col, k, u, v); dv(v3add(q->p, a), q->col, k, u, v); dv(v3sub(q->p, b), q->col, k, u, v);
+		} else if (!q->add) billboard(q->p, q->size, q->col, k * 0.9f);
+		if (s_ndyn > MAXDYN - 24) flush(GM_ALPHA);
+	}
+	flush(GM_ALPHA);
+	// Leuchtendes (additiv): weiche Kugeln, Funken, Ringe, Glut
+	for (int i = 0; i < MAX_PART; i++) {
+		Part* q = &g.pt[i];
+		if (q->life <= 0 || !q->add || q->type == PT_SMOKE || q->type == PT_LEAF) continue;
+		float k = q->life / q->max;
+		switch (q->type) {
+		case PT_SPARK: {
+			V3 d = q->v; float sp = v3len(d);
+			if (sp < 0.01f) break;
+			d = v3scale(d, 1 / sp);
+			V3 tail = v3mad(q->p, d, -fminf(0.5f, sp * 0.035f));
+			V3 side = v3scale(v3norm(v3cross(d, v3sub(s_eye, q->p))), q->size);
+			dv(v3sub(tail, side), q->col, 0, u, v); dv(v3sub(q->p, side), q->col, k, u, v); dv(v3add(q->p, side), q->col, k, u, v);
+			dv(v3sub(tail, side), q->col, 0, u, v); dv(v3add(q->p, side), q->col, k, u, v); dv(v3add(tail, side), q->col, 0, u, v);
+		} break;
+		case PT_RING: {
+			float r = q->size * (1.15f - k), w = 0.25f + 0.25f * k;
+			for (int j = 0; j < 20; j++) {
+				float a0 = j * 2 * PI / 20, a1 = (j + 1) * 2 * PI / 20;
+				V3 i0 = v3add(q->p, v3(cosf(a0) * r, 0, sinf(a0) * r)), i1 = v3add(q->p, v3(cosf(a1) * r, 0, sinf(a1) * r));
+				V3 o0 = v3add(q->p, v3(cosf(a0) * (r + w), 0.05f, sinf(a0) * (r + w))), o1 = v3add(q->p, v3(cosf(a1) * (r + w), 0.05f, sinf(a1) * (r + w)));
+				dv(i0, q->col, 0, u, v); dv(i1, q->col, 0, u, v); dv(o1, q->col, k * 0.9f, u, v);
+				dv(i0, q->col, 0, u, v); dv(o1, q->col, k * 0.9f, u, v); dv(o0, q->col, k * 0.9f, u, v);
+			}
+		} break;
+		case PT_GLUT:
+			billboard(q->p, 0.22f, q->col, 0.55f * fminf(1, k * 3));
+			billboard(q->p, 0.07f, 0xE0FFF0, fminf(1, k * 3));
+			break;
+		default:
+			billboard(q->p, q->size * (0.5f + 0.5f * k), q->col, k);
+			break;
 		}
-		flush(pass ? GM_ADD : GM_ALPHA);
+		if (s_ndyn > MAXDYN - 130) flush(GM_ADD);
+	}
+	flush(GM_ADD);
+}
+
+// Atmosphaere: Gluehwuermchen, Sporen, Blaetter, Staub, Asche je nach Gebiet (rein darstellend, um die Kamera)
+static void drawAmbient(void) {
+	int id = g_lv.id;
+	V3 c = v3lerp(g.pl.p, s_eye, 0.3f);
+	int n = id == MAP_OVER ? 34 : 28;
+	for (int i = 0; i < n; i++) {
+		float sd = i * 12.9898f, ph = sinf(sd) * 43758.5453f; ph -= floorf(ph);
+		float speed = 0.25f + 0.2f * ph;
+		float x = fmodf(sinf(sd) * 437.5f + g.time * speed * 0.6f, 26) - 13;
+		float z = fmodf(cosf(sd * 1.3f) * 251.3f + g.time * speed * 0.4f, 26) - 13;
+		if (x < -13) x += 26;
+		if (z < -13) z += 26;
+		float cyc = fmodf(g.time * speed * 0.35f + ph * 7, 1.0f);
+		V3 p;
+		unsigned col; float size, a;
+		switch (id) {
+		case MAP_OVER: // Gluehwuermchen: blinken, schweben tief
+			p = v3add(c, v3(x, 0.5f + 1.5f * ph + 0.3f * sinf(g.time * 1.3f + sd), z));
+			col = 0xC8FF80; size = 0.06f; a = fmaxf(0, sinf(g.time * (1.5f + ph) + sd)) * 0.9f;
+			break;
+		case MAP_FOREST: // Sporen steigen auf
+			p = v3add(c, v3(x + 0.4f * sinf(g.time + sd), cyc * 6, z));
+			col = 0xB0FF90; size = 0.05f; a = sinf(cyc * PI) * 0.8f;
+			break;
+		case MAP_CRYPT: // glitzernder Staub
+			p = v3add(c, v3(x, 0.3f + 4 * ph + 0.2f * sinf(g.time * 0.7f + sd), z));
+			col = 0x90C8FF; size = 0.045f; a = fmaxf(0, sinf(g.time * 2.3f + sd * 3)) * 0.85f;
+			break;
+		case MAP_ASH: // Glut steigt auf
+			p = v3add(c, v3(x + 0.6f * sinf(g.time * 2 + sd), cyc * 7, z));
+			col = cyc < 0.5f ? 0xFFB040 : 0xFF5010; size = 0.06f; a = sinf(cyc * PI);
+			break;
+		default: // violette Schwebeteilchen
+			p = v3add(c, v3(x, 0.5f + 5 * ph + 0.4f * sinf(g.time * 0.8f + sd), z));
+			col = 0xB070FF; size = 0.05f; a = 0.5f + 0.5f * sinf(g.time * 1.7f + sd);
+			break;
+		}
+		billboard(p, size, col, a);
+	}
+	flush(GM_ADD);
+	// fallende Blaetter im Hain, Ascheflocken in der Feste
+	if (id == MAP_FOREST || id == MAP_ASH || id == MAP_OVER) {
+		float uu, vv; tile_uv(TX_WHITE, 0.5f, 0.5f, &uu, &vv);
+		int m = id == MAP_OVER ? 10 : 18;
+		for (int i = 0; i < m; i++) {
+			float sd = i * 7.77f + 3.1f;
+			float cyc = fmodf(g.time * 0.09f + sinf(sd) * 0.5f + 0.5f, 1.0f);
+			float x = fmodf(cosf(sd) * 311.7f, 22) - 11 + sinf(g.time * 1.1f + sd) * 0.8f;
+			float z = fmodf(sinf(sd * 1.7f) * 197.3f, 22) - 11 + cosf(g.time * 0.9f + sd) * 0.8f;
+			V3 p = v3add(c, v3(x, 7 - cyc * 7, z));
+			float r = g.time * 2 + sd, sz = id == MAP_ASH ? 0.04f : 0.07f;
+			unsigned col = id == MAP_ASH ? 0x8A8480 : (i & 1 ? 0x8A6A2A : 0x5A7A2A);
+			float a = sinf(cyc * PI) * 0.9f;
+			V3 A = v3scale(v3add(v3scale(s_right, cosf(r)), v3scale(s_up, sinf(r))), sz);
+			V3 B = v3scale(v3add(v3scale(s_right, -sinf(r)), v3scale(s_up, cosf(r))), sz * 0.55f);
+			dv(v3sub(p, A), col, a, uu, vv); dv(v3add(p, B), col, a, uu, vv); dv(v3add(p, A), col, a, uu, vv);
+			dv(v3sub(p, A), col, a, uu, vv); dv(v3add(p, A), col, a, uu, vv); dv(v3sub(p, B), col, a, uu, vv);
+		}
+		flush(GM_ALPHA);
 	}
 }
 
@@ -504,6 +608,19 @@ static void drawParticles(void) {
 static void drawWarnings(void) {
 	for (int i = 0; i < g.nact; i++) {
 		Actor* a = &g.act[i];
+		if (a->alive && a->erupt > 0) {
+			float k = a->erupt / 0.8f, up = k > 0.75f ? (1 - k) / 0.25f : (k < 0.3f ? k / 0.3f : 1);
+			for (int j = 0; j < 7; j++) {
+				float ang = j * 0.9f + a->eruptP.x;
+				float rr = j ? 0.6f + 0.35f * (j & 1) : 0;
+				V3 bp = v3add(a->eruptP, v3(cosf(ang) * rr, -0.3f + up * 0.3f, sinf(ang) * rr));
+				M4 m = m4trsY(bp, ang, (j ? 1.4f : 2.2f) * up);
+				M4 tilt = m4rotX(j ? 0.35f : 0);
+				M4 mm = m4mul(&m, &tilt);
+				gfx_draw(&g_om[OM_SPIKE], &mm, a->type == A_STAG ? 0x5A7A2A : 0x6A3A20, 1, 1);
+			}
+			if (a->type == A_COLOSSUS) billboard(v3add(a->eruptP, v3(0, 0.6f, 0)), 1.6f * up, 0xFF6010, 0.6f * up);
+		}
 		if (!a->alive || !a->phase || (a->type != A_STAG && a->type != A_COLOSSUS) || a->tgt.y < -500) continue;
 		M4 m = m4trsY(v3add(a->tgt, v3(0, 0.08f, 0)), g.time * 2, 1.7f);
 		gfx_mode(GM_ADD);
@@ -588,6 +705,7 @@ void render_world(void) {
 	drawLumi();
 	// Lava (selbstleuchtend, pulsierend) und Wasser (transparent)
 	float pul = 0.85f + 0.15f * sinf(g.time * 2.2f);
+	gfx_uv_offset(g.time * 0.02f, g.time * 0.011f);
 	for (int i = 0; i < NCH * NCH; i++) {
 		Mesh* m = &g_lv.lava[i];
 		if (!m->n) continue;
@@ -596,6 +714,7 @@ void render_world(void) {
 		gfx_draw(m, NULL, col_rgb(pul, pul * 0.9f, pul * 0.8f), 1, 0);
 	}
 	gfx_mode(GM_ALPHA);
+	gfx_uv_offset(g.time * 0.045f, g.time * 0.025f);
 	for (int i = 0; i < NCH * NCH; i++) {
 		Mesh* m = &g_lv.water[i];
 		if (!m->n) continue;
@@ -604,19 +723,7 @@ void render_world(void) {
 		gfx_draw(m, NULL, 0xFFFFFF, 0.82f, 0);
 	}
 	gfx_mode(GM_OPAQUE);
-	// Glut in der Luft (Atmosphaere)
-	{
-		unsigned ec = g_lv.id == MAP_ASH ? 0xFF6020 : (g_lv.id == MAP_CRYPT ? 0x6090FF : (g_lv.id == MAP_TOWER ? 0x9050FF : 0xFFA060));
-		for (int i = 0; i < 26; i++) {
-			float s = i * 12.9898f;
-			float x = fmodf(sinf(s) * 437.5f + g.time * (0.3f + 0.1f * (i % 3)), 24) - 12;
-			float z = fmodf(cosf(s * 1.3f) * 251.3f + g.time * 0.2f, 24) - 12;
-			float y = fmodf(g.time * (0.4f + 0.05f * (i % 5)) + i * 0.7f, 6);
-			V3 p = v3add(g.pl.p, v3(x, y, z));
-			billboard(p, 0.06f, ec, 0.8f * sinf(y / 6 * PI));
-		}
-		flush(GM_ADD);
-	}
+	drawAmbient();
 	drawParticles();
 	gfx_mode(GM_OPAQUE);
 }

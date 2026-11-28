@@ -23,13 +23,15 @@ typedef struct {
 	V3 home, tgt;
 	V3 tip, base;
 	unsigned light; float lightT;
-	V3 head;
+	V3 head, eruptP;
+	float erupt;
 } Actor;
 
 enum { PR_ARROW, PR_EARROW, PR_ORB, PR_BOMB, PR_FIRE, PR_WAVE, PR_HOOK };
 typedef struct { int type, alive, owner; V3 p, v; float t, life, dmg; } Proj;
 
-typedef struct { V3 p, v; float life, max, size, grav; unsigned col; int add; } Part;
+enum { PT_SOFT, PT_SPARK, PT_RING, PT_SMOKE, PT_GLUT, PT_LEAF };
+typedef struct { V3 p, v; float life, max, size, grav; unsigned col; unsigned char add, type; float rot; } Part;
 
 enum {
 	O_CHEST, O_DOOR, O_BOSSDOOR, O_GATE, O_SEALGATE, O_CRACK, O_BLOCK, O_CRYSTAL, O_EYE, O_PLATE, O_SHRINE, O_POT,
@@ -137,6 +139,12 @@ void lumi_say(const char* m);        // kurzer Kommentar von Lumi (ohne Dialogfe
 // intern (zwischen game.c, player.c, enemy.c)
 void fx_burst(V3 p, int n, unsigned col, float speed, float size, float life, int add, float grav);
 void fx_part(V3 p, V3 v, unsigned col, float size, float life, int add, float grav);
+Part* fx_new(int type, V3 p, V3 v, unsigned col, float size, float life, int add, float grav);
+void fx_spark(V3 p, int n, unsigned col, float speed);   // Funken (gestreckt in Flugrichtung)
+void fx_ring(V3 p, float r, unsigned col);               // Druckwelle am Boden
+void fx_smoke(V3 p, int n, unsigned col, float size);    // Rauch / Staubwolke
+void fx_flash(V3 p, float size, unsigned col);           // kurzer Lichtblitz
+void fx_glut(V3 p, int n);                               // Glut fliegt zum Helden
 void game_msg(const char* m);
 void game_big(const char* m);
 int proj_spawn(int type, V3 p, V3 v, float dmg, int owner);

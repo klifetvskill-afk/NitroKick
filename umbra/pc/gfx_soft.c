@@ -16,11 +16,18 @@ static float s_fogInv, s_fogStart, s_fogOn; static unsigned s_fogCol;
 static float s_amb = 0.45f, s_dif = 0.6f, s_f, s_aspect = (float)SW / SH;
 static const float NEAR = 0.25f;
 static unsigned s_tex[TEX_SIZE * TEX_SIZE];
+static unsigned s_ext[3][64 * 64];
+static int s_curTex;
+static float s_uvOff[2], s_hemi = 0.12f, s_rim = 0.25f;
+static V3 s_upV;
 
 void gfx_tex_init(const unsigned* rgba) { memcpy(s_tex, rgba, sizeof(s_tex)); }
+void gfx_tex_extra(int id, const unsigned* rgba) { memcpy(s_ext[id], rgba, sizeof(s_ext[id])); }
+void gfx_uv_offset(float u, float v) { s_uvOff[0] = u; s_uvOff[1] = v; }
 void gfx_upload(Mesh* m) { (void)m; }
 void gfx_release(Mesh* m) { (void)m; }
-void gfx_light(float a, float d) { s_amb = a; s_dif = d; }
+void gfx_light(float a, float d) { s_amb = a; s_dif = d; s_hemi = 0.12f; s_rim = 0.25f; }
+void gfx_light_ex(float a, float d, float h, float r) { s_amb = a; s_dif = d; s_hemi = h; s_rim = r; }
 
 void soft_clear(unsigned rgb) {
 	for (int y = 0; y < SH; y++) for (int x = 0; x < SW; x++) {
@@ -31,6 +38,7 @@ void gfx_begin3d(const M4* view, float fovy, V3 light) {
 	s_view = *view;
 	s_f = 1.0f / tanf(fovy * PI / 360.0f);
 	s_light = v3norm(m4dir(view, light));
+	s_upV = v3norm(m4dir(view, v3(0, 1, 0)));
 	s_fogOn = 0; s_mode = GM_OPAQUE;
 }
 void gfx_fog(unsigned c, float st, float en) { s_fogCol = c; s_fogStart = st; s_fogOn = en > st; s_fogInv = en > st ? 1 / (en - st) : 0; }
@@ -41,6 +49,13 @@ typedef struct { float x, y, z, r, g, b, a, u, v; } CV; // Ansicht: x,y,z (z neg
 typedef struct { float sx, sy, iw, z, r, g, b, a, u, v; } SV;
 
 static void sample(float u, float v, float* o) {
+	if (s_curTex) {
+		u += s_uvOff[0]; v += s_uvOff[1];
+		int x = (int)floorf((u - floorf(u)) * 64) & 63, y = (int)floorf((v - floorf(v)) * 64) & 63;
+		unsigned p = s_ext[s_curTex][y * 64 + x];
+		o[0] = (p >> 24) / 255.0f; o[1] = ((p >> 16) & 255) / 255.0f; o[2] = ((p >> 8) & 255) / 255.0f; o[3] = (p & 255) / 255.0f;
+		return;
+	}
 	int x = (int)(u * TEX_SIZE), y = (int)(v * TEX_SIZE);
 	x = x < 0 ? 0 : (x >= TEX_SIZE ? TEX_SIZE - 1 : x);
 	y = y < 0 ? 0 : (y >= TEX_SIZE ? TEX_SIZE - 1 : y);
@@ -130,7 +145,8 @@ static void drawVerts(const Vtx* v, int nv, const M4* model, unsigned tint, floa
 			float l = 1;
 			if (lit) {
 				V3 n = v3norm(m4dir(&mv, v3(q->nx, q->ny, q->nz)));
-				l = fminf(1, s_amb + s_dif * fmaxf(0, v3dot(n, s_light)));
+				float rim = 1 - fabsf(n.z);
+				l = clampf(s_amb + s_dif * fmaxf(0, v3dot(n, s_light)) + s_hemi * v3dot(n, s_upV) + s_rim * rim * rim, 0, 1);
 			}
 			float f = s_fogOn ? clampf((-p.z - s_fogStart) * s_fogInv, 0, 1) : 0;
 			c[k].x = p.x; c[k].y = p.y; c[k].z = p.z;
@@ -142,7 +158,7 @@ static void drawVerts(const Vtx* v, int nv, const M4* model, unsigned tint, floa
 	}
 }
 
-void gfx_draw(const Mesh* m, const M4* model, unsigned tint, float alpha, int lit) { drawVerts(m->v, m->n, model, tint, alpha, lit); }
+void gfx_draw(const Mesh* m, const M4* model, unsigned tint, float alpha, int lit) { s_curTex = m->tex; drawVerts(m->v, m->n, model, tint, alpha, lit); s_curTex = 0; }
 void gfx_draw_verts(const Vtx* v, int n, unsigned tint, float alpha) { drawVerts(v, n, NULL, tint, alpha, 0); }
 
 void soft_save(const char* path) {

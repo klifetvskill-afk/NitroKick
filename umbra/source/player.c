@@ -4,6 +4,8 @@
 #include <string.h>
 
 static float s_aHeld, s_flick;
+static unsigned s_r2 = 99;
+static float frs2(void) { s_r2 = s_r2 * 1664525u + 1013904223u; return ((s_r2 >> 8) & 0xFFFF) / 32767.5f - 1; }
 static int s_aUsed, s_aTap, s_sprintOK = 1; // A: kurz = Rolle, halten = Rennen
 static int s_objHitDone;
 
@@ -19,7 +21,10 @@ int player_damage(float dmg, V3 from, int unblockable, float knock) {
 	int front = rel < 1.15f;
 	if (!unblockable && front && p->parryT > 0) {
 		audio_play(SFX_PARRY, 1.0f);
-		fx_burst(v3add(p->p, v3(sinf(p->yaw) * 0.6f, 1.3f, cosf(p->yaw) * 0.6f)), 16, 0xFFE0A0, 5, 0.18f, 0.4f, 1, 4);
+		V3 sp = v3add(p->p, v3(sinf(p->yaw) * 0.6f, 1.2f, cosf(p->yaw) * 0.6f));
+		fx_spark(sp, 22, 0xFFF0C0, 9);
+		fx_flash(sp, 2.2f, 0xFFF8E0);
+		fx_ring(v3add(p->p, v3(0, 0.1f, 0)), 2.6f, 0xFFE8B0);
 		g.hitstop = 0.12f;
 		return 2;
 	}
@@ -29,7 +34,8 @@ int player_damage(float dmg, V3 from, int unblockable, float knock) {
 			p->sta -= cost; p->staDelay = 0.6f;
 			if (unblockable) p->hp -= dmg * 0.3f;
 			audio_play(SFX_BLOCK, 0.9f);
-			fx_burst(v3add(p->p, v3(sinf(p->yaw) * 0.5f, 1.2f, cosf(p->yaw) * 0.5f)), 8, 0xFFD080, 3, 0.12f, 0.3f, 1, 6);
+			fx_spark(v3add(p->p, v3(sinf(p->yaw) * 0.55f, 1.1f, cosf(p->yaw) * 0.55f)), 12, 0xFFD080, 7);
+			fx_flash(v3add(p->p, v3(sinf(p->yaw) * 0.55f, 1.1f, cosf(p->yaw) * 0.55f)), 0.9f, 0xFFE8C0);
 			V3 away = v3norm(v3(p->p.x - from.x, 0, p->p.z - from.z));
 			p->kv = v3scale(away, knock * 0.6f);
 			if (p->hp > 0) return 1;
@@ -45,7 +51,8 @@ int player_damage(float dmg, V3 from, int unblockable, float knock) {
 	g.hitstop = 0.06f;
 	V3 away = v3norm(v3(p->p.x - from.x, 0, p->p.z - from.z));
 	p->kv = v3scale(away, knock);
-	fx_burst(v3add(p->p, v3(0, 1.2f, 0)), 10, 0x902020, 3, 0.15f, 0.5f, 0, 9);
+	fx_burst(v3add(p->p, v3(0, 1.2f, 0)), 8, 0x902020, 3, 0.15f, 0.5f, 0, 9);
+	fx_spark(v3add(p->p, v3(0, 1.1f, 0)), 8, 0xFF8070, 6);
 	if (p->hp <= 0) {
 		p->hp = 0; p->st = PS_DEAD; p->t = 0; p->lock = -1;
 		audio_play(SFX_DIE, 1.0f);
@@ -543,6 +550,22 @@ void player_update(float dt, const Input* in) {
 		p->vy -= 26 * dt;
 		p->p.y += p->vy * dt;
 		if (p->p.y <= gy) { p->p.y = gy; p->vy = 0; p->onGround = 1; }
+	}
+	// Staub: Rennen, Rolle, Landung
+	{
+		static float dustT;
+		int sprintingNow = p->sprint && p->onGround;
+		if ((sprintingNow || (p->st == PS_ROLL && p->t < 0.4f)) && (dustT -= dt) <= 0) {
+			dustT = p->st == PS_ROLL ? 0.08f : 0.22f;
+			unsigned dc = g_lv.th->outdoor ? 0x8A7A60 : (g_lv.id == MAP_ASH ? 0x3A3030 : 0x6A6870);
+			fx_new(PT_SMOKE, v3add(p->p, v3(frs2() * 0.2f, 0.1f, frs2() * 0.2f)), v3(frs2() * 0.4f, 0.4f, frs2() * 0.4f), dc, 0.35f, 0.7f, 0, -0.2f);
+		}
+		static float lastVy;
+		if (p->onGround && lastVy < -7) {
+			fx_smoke(v3add(p->p, v3(0, 0.1f, 0)), 5, 0x7A7060, 0.5f);
+			audio_play(SFX_STEP, 0.8f);
+		}
+		lastVy = p->vy;
 	}
 	// sichere Position merken
 	if (p->onGround && p->st != PS_FALL) {

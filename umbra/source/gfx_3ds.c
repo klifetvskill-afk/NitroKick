@@ -9,7 +9,10 @@
 
 static DVLB_s* s_dvlb;
 static shaderProgram_s s_prog;
-static int uProj, uMV, uLight, uMat, uLP, uFogP;
+static int uProj, uMV, uLight, uMat, uLP, uFogP, uHemi, uUV;
+static C3D_Tex s_extra[3];
+static int s_boundTex = -1, s_uvMode = -1;
+static float s_uvOff[2], s_hemi = 0.0f, s_rim = 0.0f;
 static C3D_AttrInfo s_attr;
 static C3D_Tex s_tex;
 static M4 s_view;
@@ -31,6 +34,8 @@ void gfx3ds_init(void) {
 	uMat = shaderInstanceGetUniformLocation(s_prog.vertexShader, "material");
 	uLP = shaderInstanceGetUniformLocation(s_prog.vertexShader, "lightParams");
 	uFogP = shaderInstanceGetUniformLocation(s_prog.vertexShader, "fogParams");
+	uHemi = shaderInstanceGetUniformLocation(s_prog.vertexShader, "hemiUp");
+	uUV = shaderInstanceGetUniformLocation(s_prog.vertexShader, "uvParams");
 	AttrInfo_Init(&s_attr);
 	AttrInfo_AddLoader(&s_attr, 0, GPU_FLOAT, 3);
 	AttrInfo_AddLoader(&s_attr, 1, GPU_BYTE, 4);
@@ -99,6 +104,23 @@ static void pack(GVtx* o, const Vtx* v, int n) {
 		o->u = (s16)(clampf(v->u, 0, 1) * 32767); o->v = (s16)(clampf(v->v, 0, 1) * 32767);
 	}
 }
+// Welt-UV (Lava/Wasser): Bereich bis +-127, Aufloesung 1/256
+static void packWorldUV(GVtx* o, const Vtx* v, int n) {
+	for (int i = 0; i < n; i++, o++, v++) { o->u = (s16)clampf(v->u * 256, -32767, 32767); o->v = (s16)clampf(v->v * 256, -32767, 32767); }
+}
+
+void gfx_tex_extra(int id, const unsigned* rgba) {
+	C3D_Tex* t = &s_extra[id];
+	C3D_TexInit(t, 64, 64, GPU_RGBA8);
+	u32* dst = (u32*)t->data;
+	for (int y = 0; y < 64; y++)
+		for (int x = 0; x < 64; x++)
+			dst[((y >> 3) * 8 + (x >> 3)) * 64 + morton8(x & 7, y & 7)] = rgba[y * 64 + x];
+	C3D_TexFlush(t);
+	C3D_TexSetFilter(t, GPU_LINEAR, GPU_LINEAR);
+	C3D_TexSetWrap(t, GPU_REPEAT, GPU_REPEAT);
+}
+void gfx_uv_offset(float u, float v) { s_uvOff[0] = u; s_uvOff[1] = v; s_uvMode = -1; }
 
 void gfx_upload(Mesh* m) {
 	if (m->gpu) linearFree(m->gpu);
@@ -108,6 +130,7 @@ void gfx_upload(Mesh* m) {
 	m->gpu = linearAlloc(sz);
 	if (!m->gpu) return;
 	pack((GVtx*)m->gpu, m->v, m->n);
+	if (m->tex) packWorldUV((GVtx*)m->gpu, m->v, m->n);
 	GSPGPU_FlushDataCache(m->gpu, sz);
 	// CPU-Kopie wird nicht mehr gebraucht (Logik nutzt das Zellraster): Speicher sparen
 	free(m->v); m->v = NULL; m->cap = 0;
@@ -137,6 +160,8 @@ void gfx_begin3d(const M4* view, float fovy, V3 lightDir) {
 	V3 l = v3norm(m4dir(view, lightDir));
 	C3D_FVUnifSet(GPU_VERTEX_SHADER, uLight, l.x, l.y, l.z, 0);
 	C3D_TexBind(0, &s_tex);
+	s_boundTex = 0; s_uvMode = -1;
+	{ V3 up = v3norm(m4dir(view, v3(0, 1, 0))); C3D_FVUnifSet(GPU_VERTEX_SHADER, uHemi, up.x, up.y, up.z, 0); }
 	C3D_CullFace(GPU_CULL_NONE);
 	C3D_StencilTest(false, GPU_ALWAYS, 0, 0xFF, 0);
 	s_mode = -1;
@@ -194,8 +219,19 @@ void gfx_mode(int mode) {
 	}
 }
 
-void gfx_light(float amb, float dif) { s_amb = amb; s_dif = dif; }
+void gfx_light(float amb, float dif) { s_amb = amb; s_dif = dif; s_hemi = 0.12f; s_rim = 0.25f; }
+void gfx_light_ex(float amb, float dif, float hemi, float rim) { s_amb = amb; s_dif = dif; s_hemi = hemi; s_rim = rim; }
 int gfx_get_mode(void) { return s_mode; }
+
+static void setTex(int tex) {
+	if (tex != s_boundTex) { C3D_TexBind(0, tex ? &s_extra[tex] : &s_tex); s_boundTex = tex; }
+	int mode = tex ? 1 : 0;
+	if (mode != s_uvMode) {
+		if (mode) C3D_FVUnifSet(GPU_VERTEX_SHADER, uUV, 1 / 256.0f, 1 / 256.0f, s_uvOff[0], s_uvOff[1]);
+		else C3D_FVUnifSet(GPU_VERTEX_SHADER, uUV, 1 / 32767.0f, 1 / 32767.0f, 0, 0);
+		s_uvMode = mode;
+	}
+}
 
 static void drawBuf(void* buf, int n, const M4* model, unsigned tint, float alpha, int lit) {
 	M4 mv = model ? m4mul(&s_view, model) : s_view;
@@ -203,7 +239,7 @@ static void drawBuf(void* buf, int n, const M4* model, unsigned tint, float alph
 	toC3D(&cm, &mv);
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uMV, &cm);
 	C3D_FVUnifSet(GPU_VERTEX_SHADER, uMat, colR(tint), colG(tint), colB(tint), alpha);
-	if (lit) C3D_FVUnifSet(GPU_VERTEX_SHADER, uLP, s_amb, s_dif, 0, 0);
+	if (lit) C3D_FVUnifSet(GPU_VERTEX_SHADER, uLP, s_amb, s_dif, s_hemi, s_rim);
 	else C3D_FVUnifSet(GPU_VERTEX_SHADER, uLP, 1.0f, 0.0f, 0, 0);
 	C3D_BufInfo* bi = C3D_GetBufInfo();
 	BufInfo_Init(bi);
@@ -213,6 +249,7 @@ static void drawBuf(void* buf, int n, const M4* model, unsigned tint, float alph
 
 void gfx_draw(const Mesh* m, const M4* model, unsigned tint, float alpha, int lit) {
 	if (!m->gpu || m->n == 0) return;
+	setTex(m->tex);
 	drawBuf(m->gpu, m->n, model, tint, alpha, lit);
 }
 
@@ -221,6 +258,7 @@ void gfx_draw_verts(const Vtx* v, int n, unsigned tint, float alpha) {
 	if (n <= 0 || s_dynUsed + sz > DYN_BYTES) return;
 	u8* dst = s_dyn[s_dynFrame] + s_dynUsed;
 	pack((GVtx*)dst, v, n);
+	setTex(0);
 	GSPGPU_FlushDataCache(dst, sz);
 	s_dynUsed += (sz + 15) & ~15;
 	drawBuf(dst, n, NULL, tint, alpha, 0);
