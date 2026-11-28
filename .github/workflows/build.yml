@@ -45,7 +45,7 @@ jobs:
           curl -fsSL -o ctrtool.zip https://github.com/3DSGuy/Project_CTR/releases/download/ctrtool-v1.2.1/ctrtool-v1.2.1-ubuntu_x86_64.zip || \
           curl -fsSL -o ctrtool.zip https://github.com/3DSGuy/Project_CTR/releases/download/ctrtool-v1.2.0/ctrtool-v1.2.0-ubuntu_x86_64.zip
           unzip -o ctrtool.zip -d ctrtool
-          CT="$(find ctrtool -type f -name ctrtool | head -n1)"; chmod +x "$CT"
+          CT="/tmp/tools/$(find ctrtool -type f -name ctrtool | head -n1)"; chmod +x "$CT"
           cd "$GITHUB_WORKSPACE"
           "$CT" --contents=content NitroKick.cia || true
           "$CT" -v content.0000.* || true
