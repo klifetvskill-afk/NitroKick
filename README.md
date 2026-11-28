@@ -39,7 +39,7 @@ Falls der QR-Download nicht klappt: `NitroKick.cia` von der Releases-Seite auf d
 | Taste | Aktion |
 |---|---|
 | Schiebepad | Fahren; in der Luft zeigt die Autonase in Stick-Richtung. Gedrückt halten = an Wand und Decke weiterfahren |
-| A | Springen; nochmal = Doppelsprung; mit Richtung = Flip (harter Schuss) |
+| A | Springen; nochmal = Doppelsprung; mit Richtung = Flip in jede Richtung (auch hoch/runter) |
 | B | Boost (auch zum Fliegen, in der Luft extra stark) |
 | L / R antippen | 180-Grad-Wende |
 | L / R halten | Air Roll nach links / rechts |

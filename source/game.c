@@ -413,11 +413,19 @@ static void carControl(Game* g, Car* c, float dt) {
 			c->jumps = 2;
 			c->flipReset = 0;
 			V2 dir = v2norm(stick);
-			if (smag > 0.4f && fabsf(dir.x) > 0.3f) {
+			if (smag > 0.4f) {
+				// Flip in jede Richtung: Schub entlang der Stick-Richtung
 				c->vel.x += dir.x * 12.5f;
-				c->vel.y = c->vel.y * 0.35f + dir.y * 6.0f + 1.5f;
+				if (dir.y > 0) c->vel.y = c->vel.y * 0.35f + dir.y * 9.0f + 1.5f * (1 - dir.y);  // nach oben
+				else c->vel.y = c->vel.y * 0.35f + dir.y * 9.0f + 1.5f * (1 + dir.y);           // nach unten
 				c->dodgeTimer = 0.55f;
-				c->angVel = (dir.x > 0 ? -1.0f : 1.0f) * 2 * PI / 0.55f;
+				// Drehrichtung: Nase dreht sich zur Stick-Richtung (vorwaerts/rueckwaerts/seitlich)
+				V2 fw = car_forward(c);
+				float cr = fw.x * dir.y - fw.y * dir.x;
+				float spin;
+				if (fabsf(dir.x) > 0.3f && fabsf(cr) < 0.35f) spin = dir.x > 0 ? -1.0f : 1.0f;
+				else spin = cr >= 0 ? 1.0f : -1.0f;
+				c->angVel = spin * 2 * PI / 0.55f;
 				g->events |= EV_DODGE; g->eventPos = c->pos;
 				for (int k = 0; k < 10; k++) // Wirbel beim Flip
 					spawnParticle(g, v3(c->pos.x, c->pos.y, (game_randf(&g->rng) - 0.5f) * 1.2f),
