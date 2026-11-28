@@ -17,7 +17,7 @@ static int s_mode = -1;
 static unsigned s_fogCol;
 static float s_amb = 0.45f, s_dif = 0.6f;
 
-#define DYN_BYTES (1536 * 1024)
+#define DYN_BYTES (1024 * 1024)
 static u8* s_dyn[2];
 static int s_dynFrame, s_dynUsed;
 
@@ -33,9 +33,9 @@ void gfx3ds_init(void) {
 	uFogP = shaderInstanceGetUniformLocation(s_prog.vertexShader, "fogParams");
 	AttrInfo_Init(&s_attr);
 	AttrInfo_AddLoader(&s_attr, 0, GPU_FLOAT, 3);
-	AttrInfo_AddLoader(&s_attr, 1, GPU_FLOAT, 3);
-	AttrInfo_AddLoader(&s_attr, 2, GPU_FLOAT, 4);
-	AttrInfo_AddLoader(&s_attr, 3, GPU_FLOAT, 2);
+	AttrInfo_AddLoader(&s_attr, 1, GPU_BYTE, 4);
+	AttrInfo_AddLoader(&s_attr, 2, GPU_UNSIGNED_BYTE, 4);
+	AttrInfo_AddLoader(&s_attr, 3, GPU_SHORT, 2);
 	s_dyn[0] = linearAlloc(DYN_BYTES);
 	s_dyn[1] = linearAlloc(DYN_BYTES);
 }
@@ -87,14 +87,27 @@ void gfx_tex_init(const unsigned* rgba) {
 	C3D_TexSetWrap(&s_tex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
 }
 
+// Gepacktes GPU-Format (24 Byte statt 48): Position float, Normale/Farbe als Bytes, UV als Short
+typedef struct { float x, y, z; s8 nx, ny, nz, pad; u8 r, g, b, a; s16 u, v; } GVtx;
+static inline u8 ub(float f) { int i = (int)(f * 255 + 0.5f); return i < 0 ? 0 : (i > 255 ? 255 : i); }
+static inline s8 sb(float f) { int i = (int)(f * 127 + (f < 0 ? -0.5f : 0.5f)); return i < -127 ? -127 : (i > 127 ? 127 : i); }
+static void pack(GVtx* o, const Vtx* v, int n) {
+	for (int i = 0; i < n; i++, o++, v++) {
+		o->x = v->x; o->y = v->y; o->z = v->z;
+		o->nx = sb(v->nx); o->ny = sb(v->ny); o->nz = sb(v->nz); o->pad = 0;
+		o->r = ub(v->r); o->g = ub(v->g); o->b = ub(v->b); o->a = ub(v->a);
+		o->u = (s16)(clampf(v->u, 0, 1) * 32767); o->v = (s16)(clampf(v->v, 0, 1) * 32767);
+	}
+}
+
 void gfx_upload(Mesh* m) {
 	if (m->gpu) linearFree(m->gpu);
 	m->gpu = NULL;
 	if (m->n == 0) return;
-	size_t sz = sizeof(Vtx) * m->n;
+	size_t sz = sizeof(GVtx) * m->n;
 	m->gpu = linearAlloc(sz);
 	if (!m->gpu) return;
-	memcpy(m->gpu, m->v, sz);
+	pack((GVtx*)m->gpu, m->v, m->n);
 	GSPGPU_FlushDataCache(m->gpu, sz);
 	// CPU-Kopie wird nicht mehr gebraucht (Logik nutzt das Zellraster): Speicher sparen
 	free(m->v); m->v = NULL; m->cap = 0;
@@ -182,6 +195,7 @@ void gfx_mode(int mode) {
 }
 
 void gfx_light(float amb, float dif) { s_amb = amb; s_dif = dif; }
+int gfx_get_mode(void) { return s_mode; }
 
 static void drawBuf(void* buf, int n, const M4* model, unsigned tint, float alpha, int lit) {
 	M4 mv = model ? m4mul(&s_view, model) : s_view;
@@ -193,7 +207,7 @@ static void drawBuf(void* buf, int n, const M4* model, unsigned tint, float alph
 	else C3D_FVUnifSet(GPU_VERTEX_SHADER, uLP, 1.0f, 0.0f, 0, 0);
 	C3D_BufInfo* bi = C3D_GetBufInfo();
 	BufInfo_Init(bi);
-	BufInfo_Add(bi, buf, sizeof(Vtx), 4, 0x3210);
+	BufInfo_Add(bi, buf, sizeof(GVtx), 4, 0x3210);
 	C3D_DrawArrays(GPU_TRIANGLES, 0, n);
 }
 
@@ -203,10 +217,10 @@ void gfx_draw(const Mesh* m, const M4* model, unsigned tint, float alpha, int li
 }
 
 void gfx_draw_verts(const Vtx* v, int n, unsigned tint, float alpha) {
-	size_t sz = sizeof(Vtx) * n;
+	size_t sz = sizeof(GVtx) * n;
 	if (n <= 0 || s_dynUsed + sz > DYN_BYTES) return;
 	u8* dst = s_dyn[s_dynFrame] + s_dynUsed;
-	memcpy(dst, v, sz);
+	pack((GVtx*)dst, v, n);
 	GSPGPU_FlushDataCache(dst, sz);
 	s_dynUsed += (sz + 15) & ~15;
 	drawBuf(dst, n, NULL, tint, alpha, 0);

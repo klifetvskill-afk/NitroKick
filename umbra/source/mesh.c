@@ -130,6 +130,11 @@ void mesh_cyl_y(Mesh* m, V3 c, float r, float h, int seg, unsigned side, unsigne
 void mesh_cone_y(Mesh* m, V3 c, float r, float h, int seg, unsigned col) { mesh_cyl_y2(m, c, r, 0, h, seg, col, col); }
 
 void mesh_ellipsoid(Mesh* m, V3 c, V3 r, int sl, int st, unsigned col) {
+	float rmax = fmaxf(r.x, fmaxf(r.y, r.z));
+	if (rmax < 0.012f) { if (sl > 4) sl = 4; if (st > 3) st = 3; }
+	else if (rmax < 0.03f) { if (sl > 6) sl = 6; if (st > 4) st = 4; }
+	else if (rmax < 0.08f) { if (sl > 8) sl = 8; if (st > 5) st = 5; }
+	else if (rmax < 0.14f) { if (sl > 10) sl = 10; if (st > 7) st = 7; }
 	for (int j = 0; j < st; j++) {
 		float t0 = PI * j / st - PI / 2, t1 = PI * (j + 1) / st - PI / 2;
 		for (int i = 0; i < sl; i++) {
@@ -209,4 +214,98 @@ void mesh_append(Mesh* dst, const Mesh* src, const M4* xf, unsigned tint) {
 		V3 n = xf ? v3norm(m4dir(xf, v3(s->nx, s->ny, s->nz))) : v3(s->nx, s->ny, s->nz);
 		mesh_vert_uv(dst, p, n, col_rgb(s->r * tr, s->g * tg, s->b * tb), s->a, s->u, s->v);
 	}
+}
+
+// ------------------------------------------------------------------ runde Formen
+void mesh_vst(Mesh* m, V3 p, V3 n, unsigned col, float a, float s, float t) {
+	float u, v;
+	tile_uv(g_meshTile, s, t, &u, &v);
+	mesh_vert_uv(m, p, n, col, a, u, v);
+}
+
+// Ringe verbinden: rings[r][k] Punkte/Normalen, k = 0..seg
+static void stitch(Mesh* m, const V3* P, const V3* N, int rings, int seg, unsigned col) {
+	for (int r = 0; r + 1 < rings; r++)
+		for (int k = 0; k < seg; k++) {
+			int a = r * (seg + 1) + k, b = a + 1, c = a + seg + 1, d = c + 1;
+			float s0 = (float)k / seg * g_meshUVScale, s1 = (float)(k + 1) / seg * g_meshUVScale;
+			float t0 = (float)r / (rings - 1), t1 = (float)(r + 1) / (rings - 1);
+			mesh_vst(m, P[a], N[a], col, 1, s0, t0); mesh_vst(m, P[c], N[c], col, 1, s0, t1); mesh_vst(m, P[d], N[d], col, 1, s1, t1);
+			mesh_vst(m, P[a], N[a], col, 1, s0, t0); mesh_vst(m, P[d], N[d], col, 1, s1, t1); mesh_vst(m, P[b], N[b], col, 1, s1, t0);
+		}
+}
+
+void mesh_capsule(Mesh* m, V3 a, V3 b, float ra, float rb, int seg, unsigned col) {
+	V3 d = v3sub(b, a);
+	float len = v3len(d);
+	V3 ax = len > 1e-5f ? v3scale(d, 1 / len) : v3(0, 1, 0);
+	V3 ref = fabsf(ax.y) > 0.9f ? v3(1, 0, 0) : v3(0, 1, 0);
+	V3 u = v3norm(v3cross(ax, ref)), w = v3cross(ax, u);
+	// Detailstufe nach Groesse: kleine Teile brauchen wenig Unterteilung
+	float rmax = fmaxf(ra, rb);
+	int HR = rmax < 0.025f ? 1 : 2;
+	if (rmax < 0.015f && seg > 4) seg = 4;
+	else if (rmax < 0.035f && seg > 5) seg = 5;
+	else if (rmax < 0.07f && seg > 7) seg = 7;
+	int rings = HR * 2 + 2;
+	V3 P[(2 * 2 + 2) * 17], N[(2 * 2 + 2) * 17];
+	if (seg > 16) seg = 16;
+	int ri = 0;
+	for (int h = 0; h < rings; h++) {
+		float phi; V3 c; float r;
+		if (h <= HR) { phi = -PI / 2 + (PI / 2) * h / HR; c = a; r = ra; }
+		else { phi = (PI / 2) * (h - HR - 1) / HR; c = b; r = rb; }
+		float cp = cosf(phi), sp = sinf(phi);
+		for (int k = 0; k <= seg; k++) {
+			float th = 2 * PI * k / seg;
+			V3 radial = v3add(v3scale(u, cosf(th)), v3scale(w, sinf(th)));
+			V3 n = v3norm(v3add(v3scale(radial, cp), v3scale(ax, sp)));
+			P[ri] = v3add(c, v3scale(n, r));
+			N[ri] = n;
+			ri++;
+		}
+	}
+	stitch(m, P, N, rings, seg, col);
+}
+
+void mesh_lathe(Mesh* m, V3 c, const float* prof, int n, int seg, float sx, float sz, unsigned col) {
+	if (n > 24) n = 24;
+	if (seg > 24) seg = 24;
+	float rmax = 0;
+	for (int j = 0; j < n; j++) rmax = fmaxf(rmax, prof[j * 2] * fmaxf(sx, sz));
+	if (rmax < 0.1f && seg > 8) seg = 8;
+	else if (rmax < 0.25f && seg > 10) seg = 10;
+	V3 P[24 * 25], N[24 * 25];
+	for (int j = 0; j < n; j++) {
+		int j0 = j > 0 ? j - 1 : j, j1 = j < n - 1 ? j + 1 : j;
+		float dr = prof[j1 * 2] - prof[j0 * 2], dy = prof[j1 * 2 + 1] - prof[j0 * 2 + 1];
+		float l = sqrtf(dr * dr + dy * dy);
+		float nr = l > 1e-6f ? dy / l : 0, ny = l > 1e-6f ? -dr / l : 1;
+		for (int k = 0; k <= seg; k++) {
+			float th = 2 * PI * k / seg, ct = cosf(th), st = sinf(th);
+			float r = prof[j * 2];
+			P[j * (seg + 1) + k] = v3(c.x + r * ct * sx, c.y + prof[j * 2 + 1], c.z + r * st * sz);
+			N[j * (seg + 1) + k] = v3norm(v3(nr * ct / sx, ny, nr * st / sz));
+		}
+	}
+	stitch(m, P, N, n, seg, col);
+}
+
+void mesh_torus(Mesh* m, V3 c, float R, float r, int seg, int sides, unsigned col) {
+	if (seg > 24) seg = 24;
+	if (r < 0.02f && sides > 4) sides = 4;
+	if (R < 0.12f && seg > 10) seg = 10;
+	if (sides > 12) sides = 12;
+	V3 P[13 * 25], N[13 * 25];
+	for (int j = 0; j <= sides; j++) {
+		float ph = 2 * PI * j / sides;
+		for (int k = 0; k <= seg; k++) {
+			float th = 2 * PI * k / seg;
+			V3 radial = v3(cosf(th), 0, sinf(th));
+			V3 n = v3add(v3scale(radial, cosf(ph)), v3(0, sinf(ph), 0));
+			P[j * (seg + 1) + k] = v3add(c, v3add(v3scale(radial, R), v3scale(n, r)));
+			N[j * (seg + 1) + k] = n;
+		}
+	}
+	stitch(m, P, N, sides + 1, seg, col);
 }

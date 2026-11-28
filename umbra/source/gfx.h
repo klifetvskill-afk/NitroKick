@@ -12,6 +12,7 @@ void gfx_begin3d(const M4* view, float fovyDeg, V3 lightDirWorld);
 // Nebel: Farbe 0xRRGGBB, linear von start bis end (Meter vor der Kamera), end <= start: aus
 void gfx_fog(unsigned color, float start, float end);
 void gfx_mode(int mode);
+int gfx_get_mode(void);
 void gfx_light(float ambient, float diffuse);  // fuer beleuchtete Modelle
 // tint: 0xRRGGBB, lit: 0 = Vertexfarben unveraendert (gebackenes Licht)
 void gfx_draw(const Mesh* m, const M4* model, unsigned tint, float alpha, int lit);

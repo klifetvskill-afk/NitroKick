@@ -1,6 +1,7 @@
 // 3D-Darstellung: Himmel, Level, Objekte, Figuren mit Posen, Geschosse, Partikel, Schwertspuren
 #include "render.h"
 #include "gfx.h"
+#include "anim.h"
 #include <string.h>
 
 static M4 s_view;
@@ -105,184 +106,6 @@ static void drawSky(const Theme* th) {
 		dv(v3add(c, v3add(v3scale(s_right, cosf(a1) * 9.2f), v3scale(s_up, sinf(a1) * 9.2f))), 0x06040A, 1, u, v);
 	}
 	flush(GM_OPAQUE);
-}
-
-// --------------------------------------------------------------------- Posen
-static float kf(float t, float t0, float t1) { return smooth01((t - t0) / (t1 - t0)); }
-
-// Schwungpose: u in [0,1] innerhalb der Aktivphase, wind: 1 = Ausholen
-static void swingPose(Pose* ps, int kind, float wind, float u) {
-	switch (kind) {
-	case 0: // rechts nach links
-		ps->armR[0] = -1.35f; ps->armR[2] = lerpf(1.3f, -1.2f, u) * (1 - 0) + 0;
-		if (wind > 0) ps->armR[2] = lerpf(0.2f, 1.3f, wind);
-		ps->twist = wind > 0 ? -0.6f * wind : lerpf(-0.6f, 0.7f, u);
-		ps->wpn = PI / 2; ps->armR[1] = 0.25f;
-		break;
-	case 1: // von oben
-		ps->armR[0] = wind > 0 ? lerpf(-0.6f, -2.9f, wind) : lerpf(-2.9f, -0.45f, u);
-		ps->wpn = PI / 2; ps->armR[1] = 0.15f;
-		ps->lean = wind > 0 ? -0.15f * wind : lerpf(-0.15f, 0.35f, u);
-		break;
-	case 2: // links nach rechts
-		ps->armR[0] = -1.4f; ps->armR[2] = wind > 0 ? lerpf(0, -1.3f, wind) : lerpf(-1.3f, 1.4f, u);
-		ps->twist = wind > 0 ? 0.7f * wind : lerpf(0.7f, -0.8f, u);
-		ps->wpn = PI / 2; ps->armR[1] = 0.2f;
-		break;
-	case 3: // Stoss
-		ps->armR[0] = wind > 0 ? lerpf(-0.6f, -1.2f, wind) : -1.55f;
-		ps->armR[2] = wind > 0 ? 0.4f * wind : 0.05f;
-		ps->wpn = PI / 2; ps->lean = wind > 0 ? -0.1f : 0.25f;
-		ps->twist = wind > 0 ? -0.4f * wind : 0.1f;
-		break;
-	}
-}
-
-static void playerPose(const Player* p, Pose* ps) {
-	pose_idle(ps, g.time);
-	float t = p->t;
-	switch (p->st) {
-	case PS_MOVE: {
-		float spd = p->sprint ? 1.25f : 1;
-		float amt = 0;
-		// Bewegung aus Phasenaenderung schaetzen
-		static float lastPh; amt = clampf((p->walkPh - lastPh) * 7, 0, 1.3f); lastPh = p->walkPh;
-		pose_walk(ps, p->walkPh * 1.1f, amt * spd);
-		if (p->sprint) { ps->lean += 0.25f; ps->armR[0] = 0.5f; ps->wpn = 1.2f; }
-		if (p->blocking) { ps->armL[0] = -1.35f; ps->armL[2] = -0.6f; ps->armL[1] = 0.1f; ps->shd = PI / 2 - 0.2f; }
-	} break;
-	case PS_ROLL: {
-		float u = clampf(t / 0.5f, 0, 1);
-		ps->lean = u * 2 * PI; ps->bob = -0.45f * sinf(u * PI);
-		ps->armL[0] = ps->armR[0] = -1.0f; ps->legL = ps->legR = -1.2f * sinf(u * PI);
-		ps->cape = 0.6f;
-	} break;
-	case PS_ATK: {
-		static const float W[3] = { 0.15f, 0.13f, 0.2f }, A[3] = { 0.12f, 0.12f, 0.15f };
-		int c = p->combo;
-		static const int kinds[3] = { 0, 1, 2 };
-		if (t < W[c]) swingPose(ps, kinds[c], t / W[c], 0);
-		else swingPose(ps, kinds[c], 0, clampf((t - W[c]) / A[c], 0, 1));
-		ps->legL = 0.35f; ps->legR = -0.3f;
-	} break;
-	case PS_CHARGE:
-		ps->armR[0] = -0.5f; ps->armR[2] = 1.5f; ps->armR[1] = 0.3f; ps->wpn = PI / 2 + 0.2f; ps->twist = -0.9f;
-		ps->bob = -0.1f; ps->legL = 0.5f; ps->legR = -0.4f;
-		break;
-	case PS_SPIN:
-		ps->armR[0] = -1.5f; ps->armR[2] = 1.4f; ps->wpn = PI / 2; ps->armL[0] = -1.2f; ps->armL[2] = 1.0f;
-		ps->bob = -0.12f; ps->legL = 0.4f; ps->legR = -0.4f;
-		break;
-	case PS_HEAVY:
-		if (t < 0.42f) swingPose(ps, 1, t / 0.42f, 0);
-		else swingPose(ps, 1, 0, clampf((t - 0.42f) / 0.14f, 0, 1));
-		ps->armL[0] = ps->armR[0] * 0.8f; ps->legL = 0.5f; ps->legR = -0.4f;
-		break;
-	case PS_HURT: case PS_KNOCK:
-		ps->lean = -0.45f * (1 - kf(t, 0.1f, p->st == PS_KNOCK ? 1.0f : 0.45f)); ps->armL[0] = -0.6f; ps->armR[0] = -0.4f; ps->headP = -0.3f;
-		if (p->st == PS_KNOCK && t < 0.7f) { ps->lean = -1.3f * sinf(clampf(t / 0.7f, 0, 1) * PI); ps->bob = -0.5f * sinf(clampf(t / 0.7f, 0, 1) * PI); }
-		break;
-	case PS_DRINK:
-		ps->armL[0] = -2.5f * kf(t, 0, 0.35f) * (1 - kf(t, 0.8f, 1.0f)); ps->armL[1] = 0.5f; ps->headP = -0.4f * kf(t, 0.2f, 0.4f);
-		break;
-	case PS_BOW:
-		ps->hideWeapon = 1; ps->bowL = 1;
-		ps->armL[0] = -1.5f - p->aimPitch; ps->armL[2] = -0.15f; ps->shd = PI / 2;
-		ps->armR[0] = -1.45f - p->aimPitch; ps->armR[2] = -0.6f; ps->armR[1] = 0.6f * clampf(p->draw / 0.4f, 0, 1);
-		ps->twist = 0.3f;
-		break;
-	case PS_THROW:
-		ps->armR[0] = t < 0.22f ? lerpf(0, -2.8f, t / 0.22f) : lerpf(-2.8f, -0.9f, clampf((t - 0.22f) / 0.12f, 0, 1));
-		ps->hideWeapon = 1;
-		break;
-	case PS_HOOKSHOT: case PS_HOOKFLY:
-		ps->armR[0] = -1.55f; ps->hideWeapon = 1; ps->armL[0] = -0.6f;
-		if (p->st == PS_HOOKFLY) { ps->legL = 0.6f; ps->legR = 0.3f; ps->cape = 0.9f; }
-		break;
-	case PS_RIPOSTE:
-		if (t < 0.45f) swingPose(ps, 3, t / 0.45f, 0); else swingPose(ps, 3, 0, 1);
-		ps->legL = 0.6f; ps->legR = -0.5f;
-		break;
-	case PS_FALL:
-		ps->armL[0] = ps->armR[0] = -2.6f; ps->legL = 0.4f; ps->legR = -0.3f;
-		break;
-	case PS_OPEN:
-		ps->armL[0] = ps->armR[0] = -1.4f * kf(t, 0, 0.4f); ps->lean = 0.3f * kf(t, 0, 0.3f);
-		break;
-	case PS_REST:
-		ps->bob = -0.42f; ps->legL = -1.5f; ps->legR = 0.2f; ps->lean = 0.25f; ps->headP = 0.3f;
-		ps->armR[0] = -0.9f; ps->wpn = 0.2f;
-		break;
-	case PS_DEAD: {
-		float u = kf(t, 0, 0.9f);
-		ps->lean = -1.45f * u; ps->bob = -0.75f * u; ps->armL[0] = -2.0f * u; ps->armR[0] = -2.2f * u; ps->legL = 0.2f; ps->legR = -0.2f;
-	} break;
-	}
-}
-
-static void enemyPose(const Actor* a, Pose* ps) {
-	pose_idle(ps, g.time + a->home.x);
-	static float last[MAX_ACT];
-	int idx = (int)(a - g.act);
-	float amt = clampf((a->walkPh - last[idx]) * 5, 0, 1.2f);
-	last[idx] = a->walkPh;
-	int wind = a->st == ES_WIND, act = a->st == ES_ACTIVE;
-	float t = a->t;
-	switch (a->type) {
-	case A_HUSK: case A_BONE: case A_SHADE:
-		pose_walk(ps, a->walkPh, amt);
-		ps->lean += 0.25f; ps->headP = 0.2f; ps->armL[0] = 0.1f;
-		if (wind) swingPose(ps, a->atk == 2 ? 2 : 1, clampf(t / 0.5f, 0, 1), 0);
-		if (act) swingPose(ps, a->atk == 2 ? 2 : 1, 0, clampf(t / 0.18f, 0, 1));
-		break;
-	case A_ARCHER:
-		pose_walk(ps, a->walkPh, amt);
-		if (wind && a->atk == 0) {
-			ps->armR[0] = -1.5f; ps->wpn = 0; ps->armL[0] = -1.45f; ps->armL[2] = 0.7f * clampf(t / 0.6f, 0, 1); ps->twist = -0.3f;
-		}
-		if ((wind || act) && a->atk == 1) swingPose(ps, 1, wind ? clampf(t / 0.45f, 0, 1) : 0, act ? clampf(t / 0.15f, 0, 1) : 0);
-		break;
-	case A_KNIGHT:
-		pose_walk(ps, a->walkPh, amt * 0.8f);
-		ps->armL[0] = -1.1f; ps->armL[2] = -0.5f; ps->shd = PI / 2 - 0.3f; // Schild vorn
-		if (wind || act) {
-			int k = a->atk == 0 ? 1 : (a->atk == 1 ? 0 : 3);
-			static const float W[3] = { 0.85f, 0.7f, 0.65f }, A[3] = { 0.18f, 0.24f, 0.45f };
-			swingPose(ps, k, wind ? clampf(t / W[a->atk], 0, 1) : 0, act ? clampf(t / A[a->atk], 0, 1) : 0);
-		}
-		if (a->st == ES_PARRIED || a->st == ES_STAGGER) { ps->lean = -0.35f; ps->armL[0] = -0.3f; ps->armR[0] = -0.3f; ps->headP = -0.4f; }
-		break;
-	case A_QUEEN:
-		ps->armL[0] = -0.4f; ps->armR[0] = -0.9f; ps->wpn = -0.4f;
-		if (wind || a->st == ES_S1) { ps->armR[0] = -2.6f; ps->armL[0] = -2.2f; ps->armL[1] = 0.6f; }
-		if (a->st == ES_S2) { ps->armL[0] = ps->armR[0] = -1.5f; ps->armL[1] = 1.2f; ps->armR[1] = 1.2f; }
-		if (a->st == ES_STAGGER) { ps->lean = 0.6f; ps->headP = 0.5f; ps->armR[0] = 0.2f; }
-		ps->cape = 0.2f + 0.1f * sinf(g.time * 2);
-		break;
-	case A_COLOSSUS:
-		pose_walk(ps, a->walkPh * 0.7f, amt);
-		ps->armL[0] = -0.2f; ps->armR[0] = -0.2f; ps->armL[1] = ps->armR[1] = 0.25f;
-		if (a->atk == 0 && (wind || act)) {
-			float k = wind ? clampf(t / 1.1f, 0, 1) : 0;
-			ps->armL[0] = ps->armR[0] = wind ? lerpf(-0.2f, -2.9f, k) : -1.0f;
-			ps->lean = wind ? -0.25f * k : 0.6f;
-		}
-		if (a->atk == 1 && (wind || act)) swingPose(ps, 0, wind ? clampf(t / 0.9f, 0, 1) : 0, act ? clampf(t / 0.35f, 0, 1) : 0);
-		if (a->st == ES_S1) { ps->armR[0] = lerpf(0, -2.8f, clampf(t / 0.8f, 0, 1)); }
-		if (a->st == ES_STAGGER) { ps->bob = -0.5f; ps->lean = 0.7f; ps->armL[0] = ps->armR[0] = -0.6f; ps->legL = -1.2f; ps->legR = 0.3f; }
-		break;
-	case A_UMBRA:
-		pose_walk(ps, a->walkPh, amt);
-		if (wind) swingPose(ps, a->atk == 1 ? 1 : (a->atk == 2 ? 2 : 0), clampf(t / 0.3f, 0, 1), 0);
-		if (act) swingPose(ps, a->atk == 1 ? 1 : (a->atk == 2 ? 2 : 0), 0, clampf(t / 0.14f, 0, 1));
-		if (a->st == ES_S1) { float u = clampf(t / 0.45f, 0, 1); ps->lean = -u * 2 * PI; ps->bob = -0.45f * sinf(u * PI); }
-		if (a->st == ES_S2) { ps->armR[0] = lerpf(-2.6f, -1.0f, clampf(t / 0.6f, 0, 1)); ps->wpn = PI / 2; }
-		if (a->st == ES_PARRIED || a->st == ES_STAGGER) { ps->lean = -0.4f; ps->armR[0] = 0.4f; ps->headP = -0.4f; }
-		break;
-	default:
-		break;
-	}
-	if (a->st == ES_DYING) { float u = clampf(t / 0.8f, 0, 1); ps->lean = -1.2f * u; ps->bob = -0.6f * u; }
 }
 
 // --------------------------------------------------------------------- Objekte
@@ -412,12 +235,74 @@ static void shadowAt(V3 p, float r) {
 	gfx_draw(&g_om[OM_SHADOW], &m, 0xFFFFFF, 0.9f, 0);
 }
 
+// Schwertspur: Abtastwerte der Klinge, mit Catmull-Rom geglaettet, weicher Verlauf
+static V3 cr(V3 p0, V3 p1, V3 p2, V3 p3, float t) {
+	float t2 = t * t, t3 = t2 * t;
+	V3 r;
+	r.x = 0.5f * (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+	r.y = 0.5f * (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+	r.z = 0.5f * (2 * p1.z + (-p0.z + p2.z) * t + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3);
+	return r;
+}
+static void fx_sword_trail(void) {
+	Player* p = &g.pl;
+	int swinging = (p->st == PS_ATK && p->t > 0.08f && p->t < 0.42f) || (p->st == PS_SPIN && p->t < 0.5f) || (p->st == PS_HEAVY && p->t > 0.36f && p->t < 0.62f) || (p->st == PS_RIPOSTE && p->t > 0.4f && p->t < 0.62f);
+	if (swinging) {
+		for (int k = 11; k > 0; k--) { p->trail[k][0] = p->trail[k - 1][0]; p->trail[k][1] = p->trail[k - 1][1]; }
+		p->trail[0][0] = p->base; p->trail[0][1] = p->tip;
+		if (p->ntrail < 12) p->ntrail++;
+	} else if (p->ntrail > 0) {
+		// Spur zieht sich zurueck
+		for (int k = 11; k > 0; k--) { p->trail[k][0] = p->trail[k - 1][0]; p->trail[k][1] = p->trail[k - 1][1]; }
+		p->ntrail -= 2; if (p->ntrail < 0) p->ntrail = 0;
+	}
+	int n = p->ntrail;
+	if (n < 2) return;
+	unsigned col = p->st == PS_SPIN ? 0x90C8FF : (p->st == PS_HEAVY ? 0xFFE0B0 : 0xE8F0FF);
+	const int SUB = 3;
+	V3 pb = p->trail[0][0], pt = p->trail[0][1];
+	for (int k = 0; k + 1 < n; k++) {
+		int k0 = k > 0 ? k - 1 : k, k2 = k + 1, k3 = k + 2 < n ? k + 2 : k + 1;
+		for (int s2 = 1; s2 <= SUB; s2++) {
+			float t = (float)s2 / SUB;
+			V3 nb = cr(p->trail[k0][0], p->trail[k][0], p->trail[k2][0], p->trail[k3][0], t);
+			V3 nt = cr(p->trail[k0][1], p->trail[k][1], p->trail[k2][1], p->trail[k3][1], t);
+			float f0 = 1 - (k + (s2 - 1) / (float)SUB) / (n - 1), f1 = 1 - (k + t) / (n - 1);
+			// innen schwach, aussen hell
+			V3 mb = v3lerp(pb, pt, 0.35f), mb2 = v3lerp(nb, nt, 0.35f);
+			dquad(mb, mb2, nt, pt, col, 0.05f * f0, 0.05f * f1, 0.75f * f1, 0.75f * f0);
+			pb = nb; pt = nt;
+		}
+	}
+	flush(GM_ADD);
+}
+
+static void heldItem(V3 head) {
+	int it = g.itemGet;
+	V3 c = v3add(head, v3(0, 0.55f + 0.05f * sinf(g.time * 3), 0));
+	M4 m = m4trsY(c, g.time * 1.2f, 1.3f);
+	switch (it) {
+	case 'k': case 'K': gfx_draw(&g_om[OM_KEY], &m, it == 'K' ? 0xFFD060 : 0xFFFFFF, 1, 1); break;
+	case 'o': case 'B': gfx_draw(&g_om[OM_BOMB], &m, 0xFFFFFF, 1, 1); break;
+	case 'h': gfx_draw(&g_om[OM_HOOK], &m, 0xFFFFFF, 1, 1); break;
+	case 'S': gfx_draw(&g_om[OM_SEAL], &m, 0xFFFFFF, 1, 0); break;
+	case 'b': { M4 a = m4trsY(c, g.time * 1.2f, 1.0f); gfx_draw(&g_om[OM_ARROW], &a, 0xFFFFFF, 1, 1); } break;
+	default: { M4 s = m4trsY(c, 0, 0.35f); gfx_mode(GM_ADD); gfx_draw(&g_om[OM_DROP], &s, 0x60FFD0, 0.9f, 0); gfx_mode(GM_OPAQUE); } break;
+	}
+	billboard(c, 1.1f, 0xFFE8A0, 0.55f);
+	for (int i = 0; i < 6; i++) {
+		float a = g.time * 1.5f + i * 1.047f;
+		billboard(v3add(c, v3(cosf(a) * 0.5f, sinf(g.time * 2 + i) * 0.2f, sinf(a) * 0.5f)), 0.08f, 0xFFF0C0, 0.9f);
+	}
+}
+
 static void drawActors(void) {
 	Player* p = &g.pl;
 	gfx_light(0.55f, 0.65f);
+	anim_begin();
 	// Schatten zuerst (transparent, ohne Tiefe schreiben)
 	gfx_mode(GM_ALPHA);
-	shadowAt(p->p, 0.6f);
+	shadowAt(p->p, 0.55f);
 	for (int i = 0; i < g.nact; i++) {
 		Actor* a = &g.act[i];
 		if (!a->alive || a->type == A_WISP) continue;
@@ -427,35 +312,29 @@ static void drawActors(void) {
 	gfx_mode(GM_OPAQUE);
 	// Spieler
 	{
-		Pose ps; playerPose(p, &ps);
+		Pose ps; anim_player(&ps);
 		static unsigned pl; static int plT;
 		if (!pl || ++plT > 4) { pl = lvl_light_at(p->p); plT = 0; }
 		unsigned L = flashTint(pl, p->flash);
 		float yaw = p->yaw;
-		hum_draw(HM_HERO, &ps, p->p, yaw, 1, L, 1, &p->tip, &p->base);
-		// Schwertspur
-		int swinging = (p->st == PS_ATK && p->t > 0.1f && p->t < 0.4f) || p->st == PS_SPIN || (p->st == PS_HEAVY && p->t > 0.38f && p->t < 0.6f) || (p->st == PS_RIPOSTE && p->t > 0.4f && p->t < 0.6f);
-		if (swinging) {
-			for (int k = 7; k > 0; k--) { p->trail[k][0] = p->trail[k - 1][0]; p->trail[k][1] = p->trail[k - 1][1]; }
-			p->trail[0][0] = p->base; p->trail[0][1] = p->tip;
-			if (p->ntrail < 8) p->ntrail++;
-		} else p->ntrail = 0;
-		if (p->ntrail > 1) {
-			for (int k = 0; k + 1 < p->ntrail; k++) {
-				float a0 = 0.55f * (1 - (float)k / p->ntrail), a1 = 0.55f * (1 - (float)(k + 1) / p->ntrail);
-				dquad(p->trail[k][0], p->trail[k + 1][0], p->trail[k + 1][1], p->trail[k][1], p->st == PS_SPIN ? 0xA0D0FF : 0xE0E8FF, a0 * 0.2f, a1 * 0.2f, a1, a0);
-			}
-			flush(GM_ADD);
-		}
-		if (p->st == PS_CHARGE && p->t > 0.42f) { billboard(p->tip, 0.5f, 0xA0D0FF, 0.7f); flush(GM_ADD); }
+		V3 head;
+		hum_draw(HM_HERO, &ps, p->p, yaw, HERO_SCALE, L, 1, &p->tip, &p->base, &head);
+		g.plHead = head;
+		if (g.ui == UI_ITEMGET || (p->st == PS_OPEN && p->t > 0.9f)) heldItem(head);
+		fx_sword_trail();
+		if (p->st == PS_CHARGE && p->t > 0.42f) { billboard(p->tip, 0.45f + 0.1f * sinf(g.time * 30), 0xA0D0FF, 0.8f); flush(GM_ADD); }
 		// Enterhaken-Kette
 		if (p->st == PS_HOOKSHOT || p->st == PS_HOOKFLY) {
-			V3 hand = v3add(p->p, v3(sinf(yaw) * 0.3f - cosf(yaw) * 0.25f, 1.35f, cosf(yaw) * 0.3f + sinf(yaw) * 0.25f));
+			V3 hand = p->tip;
 			V3 d = v3sub(p->hookP, hand);
-			V3 side = v3scale(v3norm(v3cross(d, v3(0, 1, 0))), 0.03f);
-			dquad(v3sub(hand, side), v3add(hand, side), v3add(p->hookP, side), v3sub(p->hookP, side), 0xC0B080, 1, 1, 1, 1);
-			dquad(v3sub(hand, v3(0, 0.03f, 0)), v3add(hand, v3(0, 0.03f, 0)), v3add(p->hookP, v3(0, 0.03f, 0)), v3sub(p->hookP, v3(0, 0.03f, 0)), 0xA09060, 1, 1, 1, 1);
-			flush(GM_OPAQUE);
+			float len = v3len(d);
+			int links = (int)(len / 0.12f);
+			if (links > 120) links = 120;
+			for (int k = 0; k < links; k++) {
+				V3 c = v3mad(hand, d, (k + 0.5f) / links);
+				billboard(c, 0.035f, k & 1 ? 0xB0A070 : 0x807050, 1);
+			}
+			flush(GM_ALPHA);
 			M4 hm = m4trsY(p->hookP, yaw, 1);
 			gfx_draw(&g_om[OM_HOOK], &hm, 0xFFFFFF, 1, 1);
 		}
@@ -470,81 +349,99 @@ static void drawActors(void) {
 		unsigned L = flashTint(a->light & 0xFFFFFF, a->flash);
 		float alpha = 1;
 		V3 pos = a->p;
-		if (a->st == ES_DYING) { alpha = 1 - clampf(a->t / (a->type >= A_STAG && a->type <= A_UMBRA ? 2.5f : 1.0f), 0, 1); pos.y -= (1 - alpha) * 0.6f; }
+		if (a->st == ES_DYING) { alpha = 1 - clampf(a->t / (a->type >= A_STAG && a->type <= A_UMBRA ? 2.5f : 1.0f), 0, 1); pos.y -= (1 - alpha) * 0.3f; }
 		if (alpha < 1) gfx_mode(GM_ALPHA);
-		Pose ps; enemyPose(a, &ps);
+		Pose ps;
+		V3 head = v3add(pos, v3(0, 1.6f, 0));
+		if (a->type != A_HOUND && a->type != A_STAG && a->type != A_WISP) anim_actor(a, &ps);
 		switch (a->type) {
-		case A_HUSK: hum_draw(HM_HUSK, &ps, pos, a->yaw, 1, L, alpha, &a->tip, &a->base); break;
-		case A_BONE: hum_draw(HM_ARCHER, &ps, pos, a->yaw, 0.95f, col_mix(L, 0xC0D0FF, 0.3f), alpha, &a->tip, &a->base); break;
-		case A_ARCHER: hum_draw(HM_ARCHER, &ps, pos, a->yaw, 1, L, alpha, &a->tip, &a->base); break;
-		case A_KNIGHT: hum_draw(HM_KNIGHT, &ps, pos, a->yaw, 1, L, alpha, &a->tip, &a->base); break;
-		case A_HOUND: {
-			float lean = a->st == ES_WIND ? 0.25f : (a->st == ES_ACTIVE ? -0.35f : 0);
-			quad_draw(QM_HOUND, a->walkPh * 1.4f, a->st == ES_WIND ? 0.4f : 0, lean, pos, a->yaw, 1, L, alpha, NULL);
-		} break;
+		case A_HUSK: hum_draw(HM_HUSK, &ps, pos, a->yaw, 1, L, alpha, &a->tip, &a->base, &head); break;
+		case A_BONE: hum_draw(HM_BONE, &ps, pos, a->yaw, 0.95f, col_mix(L, 0xC0D0FF, 0.3f), alpha, &a->tip, &a->base, &head); break;
+		case A_ARCHER: hum_draw(HM_ARCHER, &ps, pos, a->yaw, 1, L, alpha, &a->tip, &a->base, &head); break;
+		case A_KNIGHT: hum_draw(HM_KNIGHT, &ps, pos, a->yaw, 1, L, alpha, &a->tip, &a->base, &head); break;
+		case A_HOUND: { QPose q; anim_quad(a, &q); quad_draw(QM_HOUND, &q, pos, a->yaw, 1, L, alpha, &head); } break;
 		case A_STAG: {
-			float lean = a->st == ES_S3 ? -0.9f * sinf(clampf(a->t / 0.85f, 0, 1) * PI * 0.5f) * (a->done ? 0 : 1) : 0;
-			float headP = (a->st == ES_S1 || a->st == ES_S2) ? 0.6f : (a->st == ES_WIND ? 0.5f : (a->st == ES_ACTIVE ? -0.4f : 0));
-			if (a->st == ES_STAGGER) { headP = 0.8f; lean = 0.2f; }
-			V3 hp;
-			quad_draw(QM_STAG, a->walkPh * 0.9f, headP, lean, pos, a->yaw, 1, L, alpha, &hp);
-			if (a->st == ES_S1 || a->st == ES_S2) billboard(hp, 0.6f, 0x80FF60, 0.8f);
+			QPose q; anim_quad(a, &q);
+			quad_draw(QM_STAG, &q, pos, a->yaw, 1, L, alpha, &head);
+			if (a->st == ES_S1 || a->st == ES_S2) billboard(v3add(head, v3(0, 0.3f, 0)), 0.7f, 0x80FF60, 0.8f);
 			if (a->st == ES_S3 && a->done) {
 				float r = 1.5f + (a->t - 0.85f) * 11;
 				M4 rm = m4trsY(v3add(a->p, v3(0, 0.15f, 0)), 0, r);
-				gfx_mode(GM_ADD); gfx_draw(&g_om[OM_RING], &rm, 0xC0A060, 0.8f, 0); gfx_mode(GM_OPAQUE);
+				gfx_mode(GM_ADD); gfx_draw(&g_om[OM_RING], &rm, 0xC0A060, 0.8f * clampf(1 - r / 10, 0, 1), 0); gfx_mode(GM_OPAQUE);
 			}
 		} break;
 		case A_WISP: {
 			V3 c = v3add(pos, v3(0, 1.4f + 0.2f * sinf(g.time * 3 + a->home.x), 0));
-			float s = a->st == ES_WIND ? 0.35f + a->t * 0.4f : 0.3f;
+			float s = a->st == ES_WIND ? 0.32f + a->t * 0.4f : 0.28f;
 			unsigned col = a->st == ES_WIND && ((int)(a->t * 12) & 1) ? 0xFFFFFF : 0x60C0FF;
-			M4 m = m4trsY(c, 0, s);
+			M4 m = m4trsY(c, g.time * 2, s);
 			gfx_mode(GM_ADD); gfx_draw(&g_om[OM_ORB], &m, col, alpha, 0); gfx_mode(GM_OPAQUE);
 			billboard(c, s * 3.5f, 0x4090FF, 0.5f * alpha);
+			billboard(c, s * 1.2f, 0xE0F4FF, 0.9f * alpha);
+			for (int k = 0; k < 3; k++) {
+				float ang = g.time * 4 + k * 2.09f;
+				billboard(v3add(c, v3(cosf(ang) * s * 1.6f, sinf(ang * 1.3f) * s, sinf(ang) * s * 1.6f)), 0.06f, 0xA0E0FF, 0.9f * alpha);
+			}
 		} break;
 		case A_QUEEN: {
 			V3 fp = v3add(pos, v3(0, (a->st == ES_STAGGER ? 0.2f : 1.0f + 0.15f * sinf(g.time * 1.7f)), 0));
-			hum_draw(HM_QUEEN, &ps, fp, a->yaw, 1, col_mix(L, 0xB0C0FF, 0.25f), alpha, &a->tip, &a->base);
-			billboard(a->tip, 0.45f, 0x80C0FF, 0.7f);
+			hum_draw(HM_QUEEN, &ps, fp, a->yaw, 1, col_mix(L, 0xB0C0FF, 0.25f), alpha, &a->tip, &a->base, &head);
+			billboard(a->tip, 0.5f + 0.08f * sinf(g.time * 6), 0x80C0FF, 0.75f);
+			// schwebende Knochen um sie herum
+			if (a->st != ES_DYING) for (int k = 0; k < 5; k++) {
+				float ang = g.time * 0.8f + k * 1.2566f;
+				V3 bp = v3add(fp, v3(cosf(ang) * 1.6f, 1.2f + sinf(g.time * 1.5f + k) * 0.3f, sinf(ang) * 1.6f));
+				M4 bm = m4trsY(bp, ang * 2, 0.5f);
+				gfx_draw(&g_om[OM_SPIKE], &bm, 0xE0D8C0, alpha, 1);
+			}
 			if (a->barrier > 0 && a->st != ES_DYING) {
 				M4 bm = m4trsY(v3add(fp, v3(0, 1.4f, 0)), g.time, 1.6f);
 				gfx_mode(GM_ADD);
 				M4 sc = m4scale(1, 1.4f, 1); M4 bb = m4mul(&bm, &sc);
 				gfx_draw(&g_om[OM_ORB], &bb, 0x3050A0, 0.25f + 0.08f * sinf(g.time * 5), 0);
+				M4 r1 = m4trsY(v3add(fp, v3(0, 1.4f + sinf(g.time) * 0.8f, 0)), g.time * 0.7f, 1.55f);
+				gfx_draw(&g_om[OM_RING], &r1, 0x80A0FF, 0.5f, 0);
 				gfx_mode(GM_OPAQUE);
 			}
 		} break;
 		case A_COLOSSUS: {
-			hum_draw(HM_COLOSSUS, &ps, pos, a->yaw, 1, col_mix(L, 0xFFB080, 0.2f), alpha, &a->tip, &a->base);
+			hum_draw(HM_COLOSSUS, &ps, pos, a->yaw, 1, col_mix(L, 0xFFB080, 0.2f), alpha, &a->tip, &a->base, &head);
 			if (a->aux > 0 || a->st == ES_STAGGER) {
-				V3 core = v3add(pos, v3(sinf(a->yaw) * 0.7f, (a->st == ES_STAGGER ? 2.6f : 3.6f), cosf(a->yaw) * 0.7f));
-				billboard(core, 1.4f + 0.3f * sinf(g.time * 10), 0xFF8020, 0.8f);
+				V3 core = v3add(pos, v3(sinf(a->yaw) * 0.75f, (a->st == ES_STAGGER ? 2.4f : 3.6f), cosf(a->yaw) * 0.75f));
+				billboard(core, 1.5f + 0.3f * sinf(g.time * 10), 0xFF8020, 0.85f);
+				billboard(core, 0.6f, 0xFFF0A0, 0.9f);
 			}
 		} break;
 		case A_UMBRA: case A_SHADE: {
 			unsigned dark = a->type == A_SHADE ? 0x302040 : 0x1C1828;
 			if (a->st == ES_S3 && a->t < 0.55f) break;
-			hum_draw(HM_HERO, &ps, pos, a->yaw, 1, flashTint(dark, a->flash), alpha * (a->type == A_SHADE ? 0.8f : 1), &a->tip, &a->base);
+			hum_draw(HM_HERO, &ps, pos, a->yaw, HERO_SCALE, flashTint(dark, a->flash), alpha * (a->type == A_SHADE ? 0.8f : 1), &a->tip, &a->base, &head);
 			// Schattenaura
 			gfx_mode(GM_ADD);
-			hum_draw(HM_HERO, &ps, v3add(pos, v3(0, -0.03f, 0)), a->yaw, 1.07f, 0x8030FF, 0.35f * alpha, NULL, NULL);
+			hum_draw(HM_HERO, &ps, v3add(pos, v3(0, -0.03f, 0)), a->yaw, HERO_SCALE * 1.07f, 0x8030FF, 0.35f * alpha, NULL, NULL, NULL);
 			gfx_mode(alpha < 1 ? GM_ALPHA : GM_OPAQUE);
 			// rote Augen
-			V3 eye = v3add(pos, v3(sinf(a->yaw) * 0.14f, 1.62f + ps.bob, cosf(a->yaw) * 0.14f));
-			billboard(eye, 0.18f, 0xFF2030, 0.95f * alpha);
+			V3 f = v3(sinf(a->yaw), 0, cosf(a->yaw)), r = v3(-cosf(a->yaw), 0, sinf(a->yaw));
+			for (int sd = -1; sd <= 1; sd += 2) billboard(v3add(head, v3add(v3scale(f, 0.1f), v3scale(r, sd * 0.04f))), 0.07f, 0xFF2030, 0.95f * alpha);
 			if (a->type == A_UMBRA) billboard(v3add(pos, v3(0, 1.0f, 0)), 1.6f, 0x5010A0, 0.25f * alpha);
 		} break;
 		case A_NPC: {
 			int model = a->npc == 1 ? HM_MERCHANT : (a->npc >= 3 ? HM_SPIRIT : HM_MIRA);
 			if (a->npc >= 3) gfx_mode(GM_ADD);
-			hum_draw(model, &ps, pos, a->yaw, 1, a->npc >= 3 ? 0x6080C0 : L, a->npc >= 3 ? 0.6f : 1, NULL, NULL);
+			hum_draw(model, &ps, pos, a->yaw, 1, a->npc >= 3 ? 0x6080C0 : L, a->npc >= 3 ? 0.6f : 1, &a->tip, NULL, &head);
 			gfx_mode(GM_OPAQUE);
+			if (a->npc == 0) billboard(a->tip, 0.6f + 0.06f * sinf(g.time * 7), 0xFFB050, 0.6f);
 		} break;
 		}
 		gfx_mode(GM_OPAQUE);
-		// Parade-Zustand: Funken ueber dem Kopf
-		if (a->st == ES_PARRIED && ((int)(g.time * 10) & 1)) billboard(v3add(a->p, v3(0, actor_height(a) + 0.2f, 0)), 0.3f, 0xFFE080, 0.9f);
+		a->head = head;
+		// Parade-Zustand: Sterne ueber dem Kopf
+		if (a->st == ES_PARRIED || (a->st == ES_STAGGER && a->type >= A_STAG)) {
+			for (int k = 0; k < 3; k++) {
+				float ang = g.time * 5 + k * 2.09f;
+				billboard(v3add(head, v3(cosf(ang) * 0.35f, 0.35f, sinf(ang) * 0.35f)), 0.09f, 0xFFE080, 0.95f);
+			}
+		}
 	}
 	flush(GM_ADD);
 }

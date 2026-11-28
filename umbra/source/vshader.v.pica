@@ -3,6 +3,8 @@
 .fvec lightVec, material, lightParams, fogParams
 
 .constf myconst(0.0, 1.0, -1.0, 0.5)
+; Skalen fuer gepackte Attribute: Normale (Byte), Farbe (Byte), Texturkoordinate (Short)
+.constf scales(0.007874016, 0.003921569, 0.000030519, 0.0)
 .alias zeros myconst.xxxx
 .alias ones  myconst.yyyy
 .alias negs  myconst.zzzz
@@ -30,7 +32,7 @@
 	dp4 outpos.z, projection[2], r1
 	dp4 outpos.w, projection[3], r1
 
-	mov r6.xyz, innrm
+	mul r6.xyz, scales.xxx, innrm
 	mov r6.w, zeros
 	dp3 r2.x, modelView[0], r6
 	dp3 r2.y, modelView[1], r6
@@ -47,7 +49,8 @@
 	add r4.x, lightParams.xxxx, r4.x
 	min r4.x, ones, r4.x
 
-	mul r5, material, inclr
+	mul r9, scales.yyyy, inclr
+	mul r5, material, r9
 	mul r5.xyz, r5.xyz, r4.xxx
 
 	; Nebel: f = clamp((-z - start) * inv, 0, 1) * an;  alpha *= (1 - f)
@@ -61,6 +64,6 @@
 	add r7.x, ones, r7.x
 	mul r5.w, r5.w, r7.x
 	mov outclr, r5
-	mov outtc0, intc
+	mul outtc0, scales.zzzz, intc
 	end
 .end

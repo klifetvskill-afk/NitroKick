@@ -17,6 +17,7 @@ static void shot(const char* name) {
 	snprintf(path, sizeof path, "%s/%s.ppm", out, name);
 	soft_save(path);
 }
+static void killAllForShots(void) { for (int i = 0; i < g.nact; i++) if (g.act[i].type != A_NPC) g.act[i].alive = 0; }
 static void step(int frames, Input* in) { for (int i = 0; i < frames; i++) game_update(1 / 60.0f, in); }
 static void placeAt(int cx, int cz, float yaw) {
 	g.pl.p = lvl_center(cx, cz); g.pl.p.y = lvl_ground(g.pl.p.x, g.pl.p.z); g.pl.yaw = yaw;
@@ -59,6 +60,24 @@ int main(int argc, char** argv) {
 		g.cam.eye = v3add(g.pl.p, v3(sinf(a) * 2.6f, 1.5f, cosf(a) * 2.6f));
 		g.cam.fov = 50;
 		char nm[32]; snprintf(nm, sizeof nm, "hero%d", k); shot(nm);
+	}
+	// Animationsstreifen: Kombo, Wirbel, Rolle, Block, Bogen, Laufen (seitlich gesehen)
+	{
+		game_enter_map(MAP_OVER, 0, SP_START); g.bigT = 0;
+		killAllForShots();
+		struct { int st; float t; int combo; const char* nm; } fr[] = {
+			{ PS_MOVE, 0, 0, "a_idle" }, { PS_ATK, 0.12f, 0, "a_c0w" }, { PS_ATK, 0.22f, 0, "a_c0s" }, { PS_ATK, 0.11f, 1, "a_c1w" },
+			{ PS_ATK, 0.22f, 1, "a_c1s" }, { PS_ATK, 0.18f, 2, "a_c2w" }, { PS_ATK, 0.3f, 2, "a_c2s" }, { PS_SPIN, 0.2f, 0, "a_spin" },
+			{ PS_ROLL, 0.2f, 0, "a_roll" }, { PS_BOW, 0.3f, 0, "a_bow" }, { PS_CHARGE, 0.5f, 0, "a_charge" }, { PS_DRINK, 0.6f, 0, "a_drink" },
+		};
+		for (unsigned k = 0; k < sizeof(fr) / sizeof(fr[0]); k++) {
+			placeAt(31, 34, 0); g.pl.lock = -1;
+			for (int f = 0; f < 30; f++) { g.pl.st = fr[k].st; g.pl.t = fr[k].t * f / 29.0f; g.pl.combo = fr[k].combo; g.pl.draw = 0.5f; g.pl.p = lvl_center(31, 34); g.pl.p.y = lvl_ground(g.pl.p.x, g.pl.p.z); g.time += 1 / 60.0f; soft_clear(0); render_world(); }
+			g.cam.target = v3add(g.pl.p, v3(0, 1.0f, 0));
+			g.cam.eye = v3add(g.pl.p, v3(3.0f, 1.4f, 1.2f));
+			g.cam.fov = 50;
+			shot(fr[k].nm);
+		}
 	}
 	// Bosse und Gegner
 	{

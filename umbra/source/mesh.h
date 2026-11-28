@@ -43,6 +43,15 @@ void mesh_disc_y(Mesh* m, V3 c, float r, int seg, unsigned col, float a);
 void mesh_ring_y(Mesh* m, V3 c, float r0, float r1, int seg, unsigned col);
 void mesh_beam(Mesh* m, V3 a, V3 b, float th, unsigned col); // Stab zwischen zwei Punkten
 void mesh_append(Mesh* dst, const Mesh* src, const M4* xf, unsigned tint);
+// Runde Formen mit weichen Normalen
+// Kapsel von a nach b (Radien ra/rb, halbkugelige Enden), seg = Unterteilung rundherum
+void mesh_capsule(Mesh* m, V3 a, V3 b, float ra, float rb, int seg, unsigned col);
+// Drehkoerper um die y-Achse: prof = Paare (Radius, Hoehe) von unten nach oben, sx/sz = elliptische Streckung
+void mesh_lathe(Mesh* m, V3 c, const float* prof, int n, int seg, float sx, float sz, unsigned col);
+// Torus um die y-Achse
+void mesh_torus(Mesh* m, V3 c, float R, float r, int seg, int sides, unsigned col);
+// Vertex mit Kachel-Koordinaten (s,t in 0..1 der aktuellen Kachel)
+void mesh_vst(Mesh* m, V3 p, V3 n, unsigned col, float a, float s, float t);
 
 static inline float colR(unsigned c) { return ((c >> 16) & 255) / 255.0f; }
 static inline float colG(unsigned c) { return ((c >> 8) & 255) / 255.0f; }

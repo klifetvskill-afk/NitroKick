@@ -23,6 +23,7 @@ typedef struct {
 	V3 home, tgt;
 	V3 tip, base;
 	unsigned light; float lightT;
+	V3 head;
 } Actor;
 
 enum { PR_ARROW, PR_EARROW, PR_ORB, PR_BOMB, PR_FIRE, PR_WAVE, PR_HOOK };
@@ -52,7 +53,7 @@ typedef struct {
 	int st, combo, buffered, onGround, lock, sprint, blocking, hitId, hookObj, riposte;
 	float t, hp, sta, staDelay, iframe, hurtT, parryT, walkPh, aimYaw, aimPitch, draw, charge, flash;
 	float blockT;
-	V3 hookP, hookTgt, tip, base, trail[8][2];
+	V3 hookP, hookTgt, tip, base, trail[12][2];
 	int ntrail;
 } Player;
 
@@ -97,12 +98,17 @@ typedef struct {
 	int bossIdx;
 	char msg[96]; float msgT;
 	char big[48]; float bigT;          // grosse Einblendung (Gebiet, Boss besiegt ...)
-	const char* dlg[12]; int dlgN, dlgI, dlgSpeaker;
+	const char* dlg[16]; int dlgSp[16]; int dlgN, dlgI, dlgSpeaker;
 	int itemGet;                       // gezeigtes Item bei UI_ITEMGET
 	int newArea;
+	V3 plHead;
 } Game;
 
 extern Game g;
+
+// Sprecher in Dialogen: NPC-Nummer oder Lumi
+#define SPK_LUMI 100
+#define HERO_SCALE 0.93f
 
 // Spawnarten
 enum { SP_WARP, SP_SHRINE, SP_START, SP_KEEP };

@@ -35,6 +35,7 @@ void gfx_begin3d(const M4* view, float fovy, V3 light) {
 }
 void gfx_fog(unsigned c, float st, float en) { s_fogCol = c; s_fogStart = st; s_fogOn = en > st; s_fogInv = en > st ? 1 / (en - st) : 0; }
 void gfx_mode(int m) { s_mode = m; }
+int gfx_get_mode(void) { return s_mode; }
 
 typedef struct { float x, y, z, r, g, b, a, u, v; } CV; // Ansicht: x,y,z (z negativ)
 typedef struct { float sx, sy, iw, z, r, g, b, a, u, v; } SV;
