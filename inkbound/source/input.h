@@ -19,7 +19,7 @@ enum {
 #define BTN_REMAPPABLE_COUNT 10 /* A B X Y L R ZL ZR START SELECT */
 
 typedef enum {
-	ACT_JUMP, ACT_DASH, ACT_SHOOT, ACT_SWITCH, ACT_LOCK, ACT_SPECIAL, ACT_PAUSE, ACT_OPTIONS,
+	ACT_JUMP, ACT_SHOOT, ACT_EX, ACT_SWITCH, ACT_DASH, ACT_LOCK, ACT_PAUSE, ACT_OPTIONS,
 	ACT_COUNT
 } Action;
 
@@ -34,6 +34,7 @@ typedef struct {
 
 extern Input g_in;
 extern uint32_t g_bind[ACT_COUNT]; /* action -> physical button bit */
+extern uint32_t g_bind2[ACT_COUNT]; /* fixed secondary button (ZL/ZR) */
 
 void input_default_bindings(void);
 void input_update(uint32_t rawButtons, int touching, int tx, int ty);

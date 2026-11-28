@@ -1,24 +1,31 @@
 /* input.c - Input Manager implementation (remappable bindings, auto-repeat) */
 #include "input.h"
+#include <string.h>
 
 Input g_in;
 uint32_t g_bind[ACT_COUNT];
+uint32_t g_bind2[ACT_COUNT];
 
 static const uint32_t s_btnByIndex[BTN_REMAPPABLE_COUNT] = {
 	BTN_A, BTN_B, BTN_X, BTN_Y, BTN_L, BTN_R, BTN_ZL, BTN_ZR, BTN_START, BTN_SELECT
 };
 static const char* s_btnNames[BTN_REMAPPABLE_COUNT] = { "A", "B", "X", "Y", "L", "R", "ZL", "ZR", "START", "SELECT" };
-static const char* s_actNames[ACT_COUNT] = { "Jump / Parry", "Dash", "Shoot", "Switch Weapon", "Lock Aim", "EX / Super", "Pause", "Options" };
+static const char* s_actNames[ACT_COUNT] = { "Jump / Parry", "Shoot", "EX / Super", "Switch Weapon", "Dash", "Lock", "Pause", "Options" };
 
 void input_default_bindings(void) {
-	g_bind[ACT_JUMP] = BTN_A;
-	g_bind[ACT_DASH] = BTN_B;
+	/* same button positions as the classic run & gun pad layout:
+	 * bottom face = jump, left = shoot, right = EX, top = swap, shoulders = dash / lock */
+	g_bind[ACT_JUMP] = BTN_B;
 	g_bind[ACT_SHOOT] = BTN_Y;
+	g_bind[ACT_EX] = BTN_A;
 	g_bind[ACT_SWITCH] = BTN_X;
-	g_bind[ACT_LOCK] = BTN_L;
-	g_bind[ACT_SPECIAL] = BTN_R;
+	g_bind[ACT_DASH] = BTN_L;
+	g_bind[ACT_LOCK] = BTN_R;
 	g_bind[ACT_PAUSE] = BTN_START;
 	g_bind[ACT_OPTIONS] = BTN_SELECT;
+	memset(g_bind2, 0, sizeof(g_bind2));
+	g_bind2[ACT_DASH] = BTN_ZL;
+	g_bind2[ACT_LOCK] = BTN_ZR;
 }
 
 uint32_t input_button_by_index(int i) { return (i >= 0 && i < BTN_REMAPPABLE_COUNT) ? s_btnByIndex[i] : BTN_A; }
@@ -33,7 +40,7 @@ void input_update(uint32_t raw, int touching, int tx, int ty) {
 	g_in.rawPrev = g_in.raw;
 	g_in.raw = raw;
 	uint32_t held = 0;
-	for (int a = 0; a < ACT_COUNT; a++) if (raw & g_bind[a]) held |= 1u << a;
+	for (int a = 0; a < ACT_COUNT; a++) if (raw & (g_bind[a] | g_bind2[a])) held |= 1u << a;
 	g_in.held = held;
 	g_in.pressed = held & ~prevHeld;
 	g_in.released = prevHeld & ~held;

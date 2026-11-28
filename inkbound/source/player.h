@@ -41,6 +41,8 @@ typedef struct {
 	int exWeapon;
 	int shotsFired;
 	int spawnFlash;
+	int swapFlash;
+	int superInvis;      /* Invisible Ink super */
 } Player;
 
 extern Player P;

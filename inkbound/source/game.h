@@ -21,8 +21,14 @@ typedef enum { DIFF_EASY, DIFF_NORMAL, DIFF_EXPERT } Difficulty;
 
 enum { NUM_BOSSES = 5, NUM_LEVELS = 3, NUM_WEAPONS = 4, COINS_PER_LEVEL = 5 };
 
-/* abilities bitmask */
-enum { AB_DOUBLEJUMP = 1, AB_HEART = 2, AB_SWIFT = 4 };
+/* charms (one can be equipped) and super arts */
+enum { CHARM_HEART, CHARM_VANISH, CHARM_SPRING, CHARM_INKWELL, CHARM_ROSE, CHARM_SWIFT, NUM_CHARMS };
+enum { SUPER_TSUNAMI, SUPER_INVIS, SUPER_SPLASH, NUM_SUPERS };
+extern const char* g_charmNames[NUM_CHARMS];
+extern const char* g_charmDesc[NUM_CHARMS];
+extern const char* g_superNames[NUM_SUPERS];
+extern const char* g_superDesc[NUM_SUPERS];
+int charm_on(int c);
 
 /* per-attempt statistics (used for the grade) */
 typedef struct {

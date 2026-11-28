@@ -125,7 +125,9 @@ static void finish_fight(void) {
 		if (!g_save.bossBeaten[G.bossId]) { G.firstClear = 1; G.rewardCoins = 3; }
 		g_save.bossBeaten[G.bossId] |= (uint8_t)bit;
 		if (G.lastGrade > g_save.bossGrade[G.bossId]) g_save.bossGrade[G.bossId] = (int8_t)G.lastGrade;
-		if (G.bossId == 0 && !(g_save.abilities & AB_DOUBLEJUMP)) { g_save.abilities |= AB_DOUBLEJUMP; }
+		if (G.bossId == 0) g_save.charmsOwned |= 1 << CHARM_SPRING;
+		if (G.bossId == 1) g_save.supersOwned |= 1 << SUPER_INVIS;
+		if (G.bossId == 3) g_save.supersOwned |= 1 << SUPER_SPLASH;
 	} else {
 		int id = G.levelId;
 		if (!g_save.levelDone[id]) { G.firstClear = 1; G.rewardCoins = 1; }

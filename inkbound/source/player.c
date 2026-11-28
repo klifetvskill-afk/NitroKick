@@ -24,9 +24,9 @@ void player_reset(float x, float y, int fullHp) {
 	memset(&P, 0, sizeof(P));
 	P.body.x = x; P.body.y = y; P.body.w = 12; P.body.h = STAND_H; P.body.ground = -1;
 	P.facing = 1; P.aimX = 1; P.aimY = 0;
-	P.maxHp = (int)diff_mul(4, 3, 3) + ((g_save.abilities & AB_HEART) ? 1 : 0);
+	P.maxHp = 3 + (charm_on(CHARM_HEART) ? 1 : 0);
 	P.hp = P.maxHp;
-	P.weapon = (weapon >= 0 && weapon < 4 && g_save.weaponOwned[weapon]) ? weapon : 0;
+	P.weapon = (weapon >= 0 && (weapon == g_save.equip[0] || weapon == g_save.equip[1])) ? weapon : g_save.equip[0];
 	P.energy = fullHp ? 0 : energy;
 	P.airDash = 1;
 	P.state = PS_INTRO; P.stateTimer = 50;
@@ -38,7 +38,9 @@ float player_cy(void) { return P.body.y - P.body.h * 0.5f; }
 int player_weapon_owned(int w) { return g_save.weaponOwned[w]; }
 
 int player_vulnerable(void) {
-	return P.invuln <= 0 && P.state != PS_DASH && P.state != PS_SUPER && P.state != PS_DEAD && P.state != PS_WIN && P.state != PS_EX;
+	if (P.state == PS_DASH && charm_on(CHARM_VANISH)) return 0; /* the dash itself is NOT invincible without the charm */
+	if (P.superInvis > 0) return 0;
+	return P.invuln <= 0 && P.state != PS_SUPER && P.state != PS_DEAD && P.state != PS_WIN && P.state != PS_EX;
 }
 
 void player_add_energy(float e) {
@@ -88,7 +90,7 @@ static Bullet* parry_target(float reach) {
 
 void player_try_parry(void) {
 	if (P.state != PS_PARRY || P.parryWindow <= 0) return;
-	Bullet* b = parry_target(15);
+	Bullet* b = parry_target(charm_on(CHARM_ROSE) ? 24 : 15);
 	if (!b) return;
 	bullet_kill(b, 0);
 	part_burst(PT_STAR, b->x, b->y, 8, 3.5f, 4, C_PINK);
@@ -133,6 +135,9 @@ void player_update(void) {
 	if (P.shootAnim > 0) P.shootAnim--;
 	if (P.parryWindow > 0) P.parryWindow--;
 	if (P.spawnFlash > 0) P.spawnFlash--;
+	if (P.swapFlash > 0) P.swapFlash--;
+	if (P.superInvis > 0) P.superInvis--;
+	if (charm_on(CHARM_INKWELL) && P.state != PS_DEAD && P.state != PS_INTRO && P.state != PS_WIN) P.energy = clampf(P.energy + 0.22f, 0, ENERGY_MAX);
 	P.squash *= 0.82f;
 
 	int dx = g_in.right - g_in.left;
@@ -186,14 +191,14 @@ void player_update(void) {
 		if (dx && !locked) P.facing = dx;
 		if (locked && dx) P.facing = dx;
 		int ducking = b->onGround && down && !locked && !up;
-		float speed = RUN_SPEED * ((g_save.abilities & AB_SWIFT) ? 1.1f : 1.0f);
+		float speed = RUN_SPEED * (charm_on(CHARM_SWIFT) ? 1.12f : 1.0f);
 		float target = (locked || ducking) ? 0 : dx * speed;
 		b->vx = approachf(b->vx, target, b->onGround ? 0.55f : 0.42f);
 
 		/* jump buffer + coyote */
 		if (act_pressed(ACT_JUMP)) P.jumpBuffer = 7;
 		else if (P.jumpBuffer > 0) P.jumpBuffer--;
-		if (b->onGround) { P.coyote = 6; P.jumpsLeft = (g_save.abilities & AB_DOUBLEJUMP) ? 1 : 0; P.airDash = 1; }
+		if (b->onGround) { P.coyote = 6; P.jumpsLeft = charm_on(CHARM_SPRING) ? 1 : 0; P.airDash = 1; }
 		else if (P.coyote > 0) P.coyote--;
 
 		if (P.jumpBuffer > 0 && (b->onGround || P.coyote > 0)) {
@@ -206,7 +211,7 @@ void player_update(void) {
 			/* in the air: parry has priority if something pink is near */
 			Bullet* near = parry_target(30);
 			if (near || !P.jumpsLeft) {
-				set_state(PS_PARRY, 0); P.parryWindow = 14; audio_sfx(SFX_WHOOSH, 0.3f);
+				set_state(PS_PARRY, 0); P.parryWindow = charm_on(CHARM_ROSE) ? 20 : 14; audio_sfx(SFX_WHOOSH, 0.3f);
 			} else {
 				P.jumpsLeft--; b->vy = DJUMP_VEL; audio_sfx(SFX_DJUMP, 0.45f);
 				part_spawn(PT_RING, b->x, b->y, 0, 0, 14, 10, C_CREAM);
@@ -227,16 +232,16 @@ void player_update(void) {
 			P.charge = 0;
 		}
 		/* special: EX or super */
-		else if (act_pressed(ACT_SPECIAL)) {
+		/* EX button: a full meter (5 cards) unleashes the equipped super art */
+		else if (act_pressed(ACT_EX)) {
 			if (P.energy >= ENERGY_MAX) { P.energy = 0; set_state(PS_SUPER, 50); P.invuln = 60; hitstop(4); }
 			else if (P.energy >= ENERGY_CARD) { P.energy -= ENERGY_CARD; set_state(PS_EX, 22); }
 		}
-		/* weapon switch */
-		if (act_pressed(ACT_SWITCH)) {
-			for (int k = 1; k <= 4; k++) {
-				int w = (P.weapon + k) % 4;
-				if (g_save.weaponOwned[w]) { if (w != P.weapon) { P.weapon = w; P.charge = 0; audio_sfx(SFX_SWITCH, 0.5f); } break; }
-			}
+		/* swap between the two equipped shots */
+		if (act_pressed(ACT_SWITCH) && g_save.equip[1] >= 0) {
+			P.weapon = (P.weapon == g_save.equip[0]) ? g_save.equip[1] : g_save.equip[0];
+			P.charge = 0; P.swapFlash = 20;
+			audio_sfx(SFX_SWITCH, 0.5f);
 		}
 		if (P.state == PS_IDLE || P.state == PS_RUN || P.state == PS_DUCK) {
 			if (!b->onGround) set_state(PS_AIR, 0);
@@ -272,13 +277,16 @@ void player_update(void) {
 	/* ---------- damage ---------- */
 	player_try_parry();
 	float hx = b->x - 4.5f, hy = b->y - b->h + 3, hw = 9, hh = b->h - 4;
-	if (b->y > g_world.killY) {
-		/* fell into a pit: lose a heart, respawn on safe ground */
+	if (b->y > g_world.killY - 14) {
+		/* fell into a pit: lose a heart and get flung back up out of it */
 		int vuln = P.invuln; P.invuln = 0;
 		player_hurt((int)b->x);
 		if (P.state != PS_DEAD) {
-			b->x = P.lastSafeX; b->y = P.lastSafeY - 2; b->vx = b->vy = 0; P.spawnFlash = 20;
-			set_state(PS_AIR, 0);
+			b->y = g_world.killY - 14; b->vy = -10.5f;
+			b->vx = (P.lastSafeX < b->x ? -1.0f : 1.0f) * 2.2f;
+			P.spawnFlash = 20; P.jumpsLeft = charm_on(CHARM_SPRING) ? 1 : 0; P.airDash = 1;
+			part_burst(PT_INK, b->x, b->y, 14, 4, 2, C_NAVY);
+			set_state(PS_HURT, 16);
 		} else { P.invuln = vuln; b->y = g_world.killY; }
 		return;
 	}
@@ -392,7 +400,16 @@ void player_draw(void) {
 		ink_pop();
 		return;
 	}
-	if (P.invuln > 0 && P.state != PS_SUPER && P.state != PS_EX && ((P.invuln / 3) & 1)) return;
+	if (P.state == PS_DASH && charm_on(CHARM_VANISH)) {
+		/* Vanishing Ink: the dash turns Nibs into a puff of ink smoke */
+		if ((P.stateTimer & 1) == 0) part_spawn(PT_SMOKE, b->x + frange(-4, 4), b->y - frange(4, 22), -P.facing * 0.5f, -0.2f, 16, 4, C_NAVY);
+		return;
+	}
+	if (P.superInvis > 0) {
+		if ((G.frame & 3) == 0) part_spawn(PT_SPARK, b->x + frange(-8, 8), b->y - frange(0, 28), 0, -0.6f, 14, 1.2f, C_PINK);
+		if ((G.frame >> 1) & 1) return;
+	}
+	if (P.invuln > 0 && P.superInvis <= 0 && P.state != PS_SUPER && P.state != PS_EX && ((P.invuln / 3) & 1)) return;
 	float gy = world_ground_below(b->x, b->y - 2);
 	if (gy < b->y + 120) ink_shadow(b->x, gy, 9 - clampf((gy - b->y) / 20, 0, 5));
 

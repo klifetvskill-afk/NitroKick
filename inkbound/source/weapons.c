@@ -111,14 +111,43 @@ void weapon_fire_ex(void) {
 
 void weapon_fire_super(void) {
 	float face = (float)P.facing;
-	Shot* s = shot_spawn(SH_SUPER, P.body.x + face * 30, P.body.y - 50, face * 3.4f, 0, 12);
-	if (s) { s->r = 46; s->pierce = 1; s->hitEvery = 4; s->life = 150; }
 	audio_sfx(SFX_SUPER, 1.0f);
 	cam_shake(6);
 	part_burst(PT_INK, P.body.x, P.body.y - 20, 24, 4, 2.5f, C_NAVY);
-	part_text(P.body.x, P.body.y - 60, "INK TSUNAMI!", C_MUSTARD);
 	G.stats.supers++;
+	switch (g_save.super) {
+	case SUPER_INVIS: /* Invisible Ink: ~4.5 s of invincibility */
+		P.superInvis = 270;
+		part_burst(PT_STAR, P.body.x, P.body.y - 16, 14, 4, 4, C_PINK);
+		part_text(P.body.x, P.body.y - 60, "INVISIBLE INK!", C_PINK);
+		break;
+	case SUPER_SPLASH: { /* Big Splash: a giant blot slams down, waves run both ways */
+		Shot* c = shot_spawn(SH_EX_BOMB, P.body.x, P.body.y - 20, 0, 0, 60);
+		if (c) { c->r = 40; c->life = 6; c->pierce = 1; }
+		for (int k = -1; k <= 1; k += 2) {
+			Shot* s = shot_spawn(SH_SUPER, P.body.x + k * 20, P.body.y - 30, k * 4.5f, 0, 9);
+			if (s) { s->r = 30; s->pierce = 1; s->hitEvery = 4; s->life = 110; s->charge = 0.6f; }
+		}
+		cam_shake(10);
+		part_spawn(PT_RING, P.body.x, P.body.y - 6, 0, 0, 24, 70, C_NAVY);
+		part_text(P.body.x, P.body.y - 60, "BIG SPLASH!", C_MUSTARD);
+	} break;
+	default: {
+		Shot* s = shot_spawn(SH_SUPER, P.body.x + face * 30, P.body.y - 50, face * 3.4f, 0, 12);
+		if (s) { s->r = 46; s->pierce = 1; s->hitEvery = 4; s->life = 150; s->charge = 1; }
+		part_text(P.body.x, P.body.y - 60, "INK TSUNAMI!", C_MUSTARD);
+	} break;
+	}
 }
+
+const char* g_charmNames[NUM_CHARMS] = { "Spare Heart", "Vanishing Ink", "Spring Spats", "Bottomless Inkwell", "Rose Gloves", "Swift Spats" };
+const char* g_charmDesc[NUM_CHARMS] = {
+	"+1 heart in every fight.", "Your dash becomes invisible: no damage while dashing.",
+	"Allows a second jump in mid-air.", "Super meter slowly fills by itself.",
+	"Bigger parry reach and a longer parry window.", "Run 12% faster." };
+const char* g_superNames[NUM_SUPERS] = { "Ink Tsunami", "Invisible Ink", "Big Splash" };
+const char* g_superDesc[NUM_SUPERS] = { "A giant ink wave rolls forward.", "Become untouchable for a few seconds.", "Slam down, sending waves both ways." };
+int charm_on(int c) { return g_save.charm == c; }
 
 void weapon_draw_icon(int w, float x, float y, float s) {
 	ink_push(); ink_translate(x, y); ink_scale(s, s);

@@ -21,6 +21,8 @@ void save_defaults(void) {
 	for (int i = 0; i < 3; i++) g_save.levelGrade[i] = -1;
 	g_save.weaponOwned[0] = 1;
 	for (int i = 0; i < 4; i++) g_save.weaponLevel[i] = 1;
+	g_save.equip[0] = 0; g_save.equip[1] = -1;
+	g_save.charm = -1; g_save.supersOwned = 1; g_save.super = 0;
 	g_save.musicVol = 7; g_save.sfxVol = 8;
 	g_save.stereo3d = 1; g_save.grain = 1; g_save.showFps = 0;
 	g_save.lastDiff = DIFF_NORMAL;
@@ -40,6 +42,9 @@ int save_load(void) {
 	/* sanity: bindings must be valid buttons */
 	for (int a = 0; a < ACT_COUNT; a++) if (g_save.bind[a] == 0) { input_default_bindings(); memcpy(g_save.bind, g_bind, sizeof(g_bind)); break; }
 	g_save.weaponOwned[0] = 1;
+	g_save.supersOwned |= 1;
+	if (g_save.equip[0] < 0 || g_save.equip[0] > 3 || !g_save.weaponOwned[g_save.equip[0]]) g_save.equip[0] = 0;
+	if (g_save.equip[1] > 3 || (g_save.equip[1] >= 0 && !g_save.weaponOwned[g_save.equip[1]])) g_save.equip[1] = -1;
 	save_apply_settings();
 	return 1;
 }
@@ -53,5 +58,9 @@ int save_write(void) {
 
 void save_apply_settings(void) {
 	memcpy(g_bind, g_save.bind, sizeof(g_bind));
+	/* secondary shoulder buttons, unless the player bound them elsewhere */
+	memset(g_bind2, 0, sizeof(g_bind2));
+	g_bind2[ACT_DASH] = BTN_ZL; g_bind2[ACT_LOCK] = BTN_ZR;
+	for (int a = 0; a < ACT_COUNT; a++) for (int b = 0; b < ACT_COUNT; b++) if (g_bind2[b] && g_bind[a] == g_bind2[b]) g_bind2[b] = 0;
 	audio_set_volume(g_save.musicVol / 10.0f, g_save.sfxVol / 10.0f);
 }

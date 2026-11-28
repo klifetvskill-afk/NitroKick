@@ -212,7 +212,8 @@ void ui_hud_draw_bottom(void) {
 	/* energy cards */
 	gfx_text(12, 112, 10, C_BROWN, ALIGN_LEFT, "SUPER");
 	for (int i = 0; i < 5; i++) draw_card(60 + i * 26, 110, clampf((P.energy - i * ENERGY_CARD) / ENERGY_CARD, 0, 1), i);
-	gfx_text(200, 116, 9, C_BROWN, ALIGN_LEFT, P.energy >= ENERGY_MAX ? "R: INK TSUNAMI!" : (P.energy >= ENERGY_CARD ? "R: EX shot" : "deal damage / parry"));
+	{ char hb[40]; snprintf(hb, sizeof(hb), "%s: %s", input_button_name(g_bind[ACT_EX]), P.energy >= ENERGY_MAX ? g_superNames[g_save.super] : "EX shot");
+	  gfx_text(200, 116, 9, P.energy >= ENERGY_MAX && (G.frame / 8) % 2 ? C_RED : C_BROWN, ALIGN_LEFT, P.energy >= ENERGY_CARD ? hb : "hit & parry to fill"); }
 	/* weapon */
 	gfx_line(10, 146, 310, 146, 1.5f, C_INK);
 	ink_rect(12, 152, 46, 40, C_CREAM, 1.5f);
@@ -220,8 +221,12 @@ void ui_hud_draw_bottom(void) {
 	snprintf(buf, sizeof(buf), "%s  Lv%d", g_weaponDefs[P.weapon].name, g_save.weaponLevel[P.weapon]);
 	gfx_text(66, 152, 12, C_INK, ALIGN_LEFT, buf);
 	gfx_text(66, 170, 9, C_BROWN, ALIGN_LEFT, g_weaponDefs[P.weapon].desc);
-	int owned = 0; for (int i = 0; i < 4; i++) owned += g_save.weaponOwned[i];
-	if (owned > 1) gfx_text(66, 182, 9, C_TEAL, ALIGN_LEFT, "X: switch weapon");
+	if (g_save.equip[1] >= 0) {
+		int other = P.weapon == g_save.equip[0] ? g_save.equip[1] : g_save.equip[0];
+		snprintf(buf, sizeof(buf), "%s: swap to %s", input_button_name(g_bind[ACT_SWITCH]), g_weaponDefs[other].name);
+		gfx_text(66, 182, 9, P.swapFlash ? C_RED : C_TEAL, ALIGN_LEFT, buf);
+	}
+	if (g_save.charm >= 0) { snprintf(buf, sizeof(buf), "Charm: %s", g_charmNames[g_save.charm]); gfx_text(308, 152, 8, C_BROWN, ALIGN_RIGHT, buf); }
 	/* stats */
 	gfx_line(10, 198, 310, 198, 1.5f, C_INK);
 	int secs = G.stats.frames / 60;
@@ -229,8 +234,8 @@ void ui_hud_draw_bottom(void) {
 	gfx_text(12, 206, 10, C_INK, ALIGN_LEFT, buf);
 	snprintf(buf, sizeof(buf), "%s", G.diff == DIFF_EASY ? "EASY" : (G.diff == DIFF_NORMAL ? "NORMAL" : "EXPERT"));
 	gfx_text(308, 206, 10, G.diff == DIFF_EXPERT ? C_RED : C_TEAL, ALIGN_RIGHT, buf);
-	if (g_save.abilities & AB_DOUBLEJUMP) gfx_text(12, 222, 9, C_BROWN, ALIGN_LEFT, "Double jump: A in mid-air   Parry: A near pink");
-	else gfx_text(12, 222, 9, C_BROWN, ALIGN_LEFT, "Parry: press A in mid-air near PINK objects");
+	snprintf(buf, sizeof(buf), "Parry: %s again in mid-air on PINK   Lock: %s   Dash: %s", input_button_name(g_bind[ACT_JUMP]), input_button_name(g_bind[ACT_LOCK]), input_button_name(g_bind[ACT_DASH]));
+	gfx_text(12, 222, 8, C_BROWN, ALIGN_LEFT, buf);
 }
 
 /* ---------------- pause ---------------- */
@@ -321,7 +326,7 @@ void ui_options_update(void) {
 				uint32_t bt = input_button_by_index(b);
 				if (!(newly & bt)) continue;
 				/* swap with the action that used this button before */
-				for (int a = 0; a < ACT_COUNT; a++) if (g_bind[a] == bt) g_bind[a] = g_bind[s_waitBind];
+				for (int a = 0; a < ACT_COUNT; a++) { if (g_bind[a] == bt) g_bind[a] = g_bind[s_waitBind]; if (g_bind2[a] == bt) g_bind2[a] = 0; }
 				g_bind[s_waitBind] = bt;
 				s_waitBind = -1;
 				audio_sfx(SFX_UI_OK, 0.6f);
@@ -395,8 +400,10 @@ static int shop_items(ShopItem* out) {
 		snprintf(nm[w], sizeof(nm[w]), "%s Lv%d", g_weaponDefs[w].name, g_save.weaponLevel[w] + 1);
 		out[n].name = nm[w]; out[n].desc = "+15% damage for this weapon."; out[n].cost = g_save.weaponLevel[w] + 1; out[n].kind = 1; out[n].arg = w; n++;
 	}
-	if (!(g_save.abilities & AB_HEART)) { out[n].name = "Spare Heart"; out[n].desc = "+1 maximum HP in every fight."; out[n].cost = 4; out[n].kind = 2; out[n].arg = AB_HEART; n++; }
-	if (!(g_save.abilities & AB_SWIFT)) { out[n].name = "Swift Spats"; out[n].desc = "Run 10% faster."; out[n].cost = 3; out[n].kind = 2; out[n].arg = AB_SWIFT; n++; }
+	static const int charmCost[NUM_CHARMS] = { 3, 4, 0, 4, 3, 2 };
+	for (int c = 0; c < NUM_CHARMS; c++) if (charmCost[c] > 0 && !(g_save.charmsOwned & (1 << c))) {
+		out[n].name = g_charmNames[c]; out[n].desc = g_charmDesc[c]; out[n].cost = charmCost[c]; out[n].kind = 2; out[n].arg = c; n++;
+	}
 	out[n].name = "Leave Shop"; out[n].desc = "Back to the map."; out[n].cost = 0; out[n].kind = 3; out[n].arg = 0; n++;
 	return n;
 }
@@ -416,9 +423,9 @@ void ui_shop_update(void) {
 	if (s->kind == 3) { save_write(); s_sel = 0; game_change_scene(SC_MAP); return; }
 	if (g_save.coins < s->cost) { audio_sfx(SFX_UI_BACK, 0.7f); s_shopMsg = -60; return; }
 	g_save.coins -= (uint16_t)s->cost;
-	if (s->kind == 0) g_save.weaponOwned[s->arg] = 1;
+	if (s->kind == 0) { g_save.weaponOwned[s->arg] = 1; if (g_save.equip[1] < 0) g_save.equip[1] = (int8_t)s->arg; }
 	else if (s->kind == 1) g_save.weaponLevel[s->arg]++;
-	else g_save.abilities |= (uint8_t)s->arg;
+	else { g_save.charmsOwned |= (uint8_t)(1 << s->arg); if (g_save.charm < 0) g_save.charm = (int8_t)s->arg; }
 	audio_sfx(SFX_COIN, 0.9f);
 	s_shopMsg = 60;
 	save_write();
@@ -526,7 +533,9 @@ void ui_results_draw_bottom(void) {
 		snprintf(buf, sizeof(buf), "GRADE: %s", grade_name(G.lastGrade));
 		ink_text(160, 162, 16, C_RED, ALIGN_CENTER, buf);
 		if (G.rewardCoins) { snprintf(buf, sizeof(buf), "+%d coins%s", G.rewardCoins, G.firstClear ? " (first clear!)" : ""); gfx_text(160, 186, 11, C_BROWN, ALIGN_CENTER, buf); }
-		if (G.bossId == 0 && G.firstClear) gfx_text(160, 200, 10, C_RED, ALIGN_CENTER, "NEW ABILITY: Double Jump!");
+		if (G.firstClear && G.bossId == 0) gfx_text(160, 200, 10, C_RED, ALIGN_CENTER, "NEW CHARM: Spring Spats (double jump)!");
+		if (G.firstClear && G.bossId == 1) gfx_text(160, 200, 10, C_RED, ALIGN_CENTER, "NEW SUPER: Invisible Ink!");
+		if (G.firstClear && G.bossId == 3) gfx_text(160, 200, 10, C_RED, ALIGN_CENTER, "NEW SUPER: Big Splash!");
 		if ((G.frame / 30) % 2) gfx_text(160, 218, 10, C_INK, ALIGN_CENTER, "Press A");
 	}
 }
@@ -602,4 +611,77 @@ void ui_credits_draw_bottom(void) {
 	ui_draw_nibs(160, 170, 2.5f, 1);
 	ink_text(160, 200, 12, C_INK, ALIGN_CENTER, "THE END");
 	gfx_text(160, 220, 9, C_BROWN, ALIGN_CENTER, "Press A to return to the map");
+}
+
+/* ---------------- equip card (loadout) ---------------- */
+static int s_eqOpen, s_eqSel;
+void ui_equip_open(void) { s_eqOpen = 1; s_eqSel = 0; audio_sfx(SFX_UI_OK, 0.6f); }
+int ui_equip_active(void) { return s_eqOpen; }
+
+static void eq_cycle(int row, int d) {
+	if (row == 0 || row == 1) {
+		int cur = g_save.equip[row];
+		for (int k = 1; k <= 5; k++) {
+			int w = ((cur + 1 + d * k) % 5 + 5) % 5 - 1; /* -1..3 */
+			if (row == 0 && w < 0) continue;
+			if (w >= 0 && (!g_save.weaponOwned[w] || w == g_save.equip[row ^ 1])) continue;
+			g_save.equip[row] = (int8_t)w; break;
+		}
+	} else if (row == 2) {
+		for (int k = 1; k <= NUM_SUPERS; k++) { int s = ((g_save.super + d * k) % NUM_SUPERS + NUM_SUPERS) % NUM_SUPERS; if (g_save.supersOwned & (1 << s)) { g_save.super = (uint8_t)s; break; } }
+	} else {
+		int cur = g_save.charm;
+		for (int k = 1; k <= NUM_CHARMS + 1; k++) {
+			int c = ((cur + 1 + d * k) % (NUM_CHARMS + 1) + NUM_CHARMS + 1) % (NUM_CHARMS + 1) - 1;
+			if (c < 0 || (g_save.charmsOwned & (1 << c))) { g_save.charm = (int8_t)c; break; }
+		}
+	}
+}
+
+void ui_equip_update(void) {
+	if (g_in.dirPressedY) { s_eqSel = (s_eqSel + g_in.dirPressedY + 4) % 4; audio_sfx(SFX_UI_MOVE, 0.4f); }
+	if (g_in.dirPressedX) { eq_cycle(s_eqSel, g_in.dirPressedX); audio_sfx(SFX_SWITCH, 0.5f); }
+	if (menu_ok()) { eq_cycle(s_eqSel, 1); audio_sfx(SFX_SWITCH, 0.5f); }
+	for (int i = 0; i < 4; i++) {
+		float y = 34 + i * 44;
+		if (g_in.touchPressed && g_in.touchY >= y && g_in.touchY < y + 40 && g_in.touchX < 300) { s_eqSel = i; eq_cycle(i, g_in.touchX > 160 ? 1 : -1); audio_sfx(SFX_SWITCH, 0.5f); }
+	}
+	if (menu_back() || raw_pressed(BTN_Y) || (g_in.touchPressed && g_in.touchY > 214)) { s_eqOpen = 0; save_write(); audio_sfx(SFX_UI_BACK, 0.5f); }
+}
+
+void ui_equip_draw_top(void) {
+	gfx_rect(0, 0, TOP_W, TOP_H, col_alpha(C_INK, 0.6f));
+	ink_push(); ink_translate(200, 122); ink_rotate(-0.03f);
+	ink_rect(-150, -100, 300, 200, C_CREAM, 3);
+	ink_rect(-140, -90, 280, 180, col_alpha(C_PAPER, 0.6f), 1.2f);
+	ink_pop();
+	ink_text(200, 30, 18, C_RED, ALIGN_CENTER, "EQUIP CARD");
+	ui_draw_nibs(110, 190, 2.4f, 0);
+	weapon_draw_icon(g_save.equip[0], 230, 90, 2.2f);
+	if (g_save.equip[1] >= 0) weapon_draw_icon(g_save.equip[1], 300, 90, 2.2f);
+	gfx_text(230, 108, 9, C_INK, ALIGN_CENTER, "SHOT A");
+	gfx_text(300, 108, 9, C_INK, ALIGN_CENTER, "SHOT B");
+	ink_star(230, 150, 13, G.frame * 0.02f, C_MUSTARD, 1.5f);
+	gfx_text(230, 168, 9, C_INK, ALIGN_CENTER, g_superNames[g_save.super]);
+	ink_circle(300, 150, 13, g_save.charm >= 0 ? C_PINK : col_alpha(C_SEPIA, 0.4f), 1.5f);
+	gfx_text(300, 168, 9, C_INK, ALIGN_CENTER, g_save.charm >= 0 ? g_charmNames[g_save.charm] : "no charm");
+}
+
+void ui_equip_draw_bottom(void) {
+	ui_paper_bg();
+	const char* rows[4] = { "Shot A", "Shot B", "Super", "Charm" };
+	char buf[64];
+	for (int i = 0; i < 4; i++) {
+		float y = 34 + i * 44;
+		if (i == s_eqSel) gfx_rect(10, y - 4, 300, 40, col_alpha(C_MUSTARD, 0.55f));
+		gfx_text(18, y, 12, C_INK, ALIGN_LEFT, rows[i]);
+		const char* name = "-"; const char* desc = "";
+		if (i < 2) { int w = g_save.equip[i]; name = w >= 0 ? g_weaponDefs[w].name : "(none)"; desc = w >= 0 ? g_weaponDefs[w].desc : "Buy shots in the shop."; }
+		else if (i == 2) { name = g_superNames[g_save.super]; desc = g_superDesc[g_save.super]; }
+		else { name = g_save.charm >= 0 ? g_charmNames[g_save.charm] : "(none)"; desc = g_save.charm >= 0 ? g_charmDesc[g_save.charm] : "Buy charms in the shop."; }
+		snprintf(buf, sizeof(buf), "< %s >", name);
+		gfx_text(300, y, 12, C_INK, ALIGN_RIGHT, buf);
+		gfx_text(18, y + 17, 8, C_BROWN, ALIGN_LEFT, desc);
+	}
+	gfx_text(160, 220, 9, C_BROWN, ALIGN_CENTER, "Left/Right: change   B: done");
 }

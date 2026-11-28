@@ -45,4 +45,10 @@ void ui_credits_draw_bottom(void);
 
 void ui_draw_nibs(float x, float y, float s, int pose);
 
+void ui_equip_open(void);
+int ui_equip_active(void);
+void ui_equip_update(void);
+void ui_equip_draw_top(void);
+void ui_equip_draw_bottom(void);
+
 #endif

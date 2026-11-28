@@ -299,7 +299,9 @@ void proj_draw_shots(void) {
 			/* giant rolling ink wave */
 			float w = sinf(s->t * 0.4f) * 3;
 			float face = s->vx >= 0 ? 1.0f : -1.0f;
-			ink_scale(face, 1);
+			float sz = s->charge > 0.1f ? s->charge : 1.0f;
+			ink_translate(0, (1 - sz) * 50);
+			ink_scale(face * sz, sz);
 			float pts[12] = { -40, 60, -40, -10 + w, -10, -55, 20, -48 + w, 34, -25, 28, 60 };
 			ink_poly(pts, 6, C_NAVY, 2.5f);
 			ink_ellipse(14, -38, 12, 8, C_BLUE, 0);
