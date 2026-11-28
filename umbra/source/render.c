@@ -7,6 +7,7 @@
 static M4 s_view;
 static V3 s_eye, s_right, s_up, s_fwd;
 static float s_fov = 58;
+#define DETAIL_DIST 30.0f
 
 #define MAXDYN 3000
 static Vtx s_dyn[MAXDYN];
@@ -131,6 +132,38 @@ static int openSide(int cx, int cz) {
 	const int dx[4] = { 0, 1, 0, -1 }, dz[4] = { 1, 0, -1, 0 };
 	for (int k = 0; k < 4; k++) if (lvl_is_floorlike(lvl_cell(cx + dx[k], cz + dz[k])->type)) return k;
 	return 0;
+}
+
+static void drawSconces(void) {
+	int cold = g_lv.id == MAP_CRYPT || g_lv.id == MAP_TOWER;
+	for (int i = 0; i < g_lv.nsconce; i++) {
+		V3 p = g_lv.sconce[i].p;
+		if (distXZ(p, s_eye) > g_lv.th->fogEnd || !visible(p, 1, g_lv.th->fogEnd)) continue;
+		flameAt(v3add(p, v3(0, 0.04f, 0)), 0.55f, i * 13, cold);
+		billboard(v3add(p, v3(0, 0.3f, 0)), 1.1f, cold ? (g_lv.id == MAP_CRYPT ? 0x5080FF : 0x9050FF) : 0xFF8030, 0.22f);
+	}
+	// Lichtstrahlen
+	float u, v; tile_uv(TX_WHITE, 0.5f, 0.5f, &u, &v);
+	unsigned sc = g_lv.id == MAP_CRYPT ? 0x90B0FF : (g_lv.id == MAP_ASH ? 0xFFA060 : (g_lv.id == MAP_TOWER ? 0xC090FF : 0xD0FFC0));
+	for (int i = 0; i < g_lv.nshaft; i++) {
+		V3 b = g_lv.shaft[i];
+		if (!visible(v3add(b, v3(0, 4, 0)), 5, g_lv.th->fogEnd)) continue;
+		V3 side = v3norm(v3(s_right.x, 0, s_right.z));
+		float pul = 0.8f + 0.2f * sinf(g.time * 0.7f + i);
+		for (int k = 0; k < 2; k++) {
+			V3 sd = v3scale(side, k ? 0.5f : 0.9f);
+			V3 lean = v3(0.8f, 0, 0.5f);
+			V3 a0 = v3sub(b, sd), a1 = v3add(b, sd), t0 = v3add(v3sub(b, v3scale(sd, 1.3f)), v3add(lean, v3(0, 9, 0))), t1 = v3add(v3add(b, v3scale(sd, 1.3f)), v3add(lean, v3(0, 9, 0)));
+			float ab = (k ? 0.16f : 0.08f) * pul;
+			dv(a0, sc, ab, u, v); dv(a1, sc, ab, u, v); dv(t1, sc, 0, u, v);
+			dv(a0, sc, ab, u, v); dv(t1, sc, 0, u, v); dv(t0, sc, 0, u, v);
+		}
+		// Staub im Licht
+		for (int k = 0; k < 4; k++) {
+			float ph = fmodf(g.time * 0.15f + k * 0.25f + i * 0.13f, 1.0f);
+			billboard(v3add(b, v3(sinf(k * 2.3f + g.time * 0.3f) * 0.4f + ph * 0.4f, ph * 6, cosf(k * 1.7f) * 0.4f + ph * 0.25f)), 0.04f, 0xFFFFFF, sinf(ph * PI) * 0.7f);
+		}
+	}
 }
 
 static void drawObjects(void) {
@@ -376,6 +409,13 @@ static void drawActors(void) {
 		case A_HOUND: { QPose q; anim_quad(a, &q); quad_draw(QM_HOUND, &q, pos, a->yaw, 1, L, alpha, &head); } break;
 		case A_STAG: {
 			QPose q; anim_quad(a, &q);
+			if (a->aware && a->st != ES_DYING && ((int)(g.time * 60) % 6) == 0) {
+				// Sporen und Blaetter fallen aus dem Geweih
+				float ang = g.time * 3.7f;
+				Part* lf = fx_new(PT_LEAF, v3add(pos, v3(cosf(ang) * 1.2f, 4.5f, sinf(ang) * 1.2f)), v3(0, -0.6f, 0), 0x5A7A2A, 0.09f, 3.0f, 0, 0.3f);
+				(void)lf;
+				fx_part(v3add(pos, v3(sinf(ang) * 1.0f, 3.5f, cosf(ang) * 1.0f)), v3(0, 0.3f, 0), 0x90FF60, 0.06f, 1.5f, 1, -0.2f);
+			}
 			quad_draw(QM_STAG, &q, pos, a->yaw, 1, L, alpha, &head);
 			if (a->st == ES_S1 || a->st == ES_S2) billboard(v3add(head, v3(0, 0.3f, 0)), 0.7f, 0x80FF60, 0.8f);
 			if (a->st == ES_S3 && a->done) {
@@ -398,6 +438,10 @@ static void drawActors(void) {
 			}
 		} break;
 		case A_QUEEN: {
+			if (a->st != ES_DYING && ((int)(g.time * 60) % 5) == 0) {
+				float ang = g.time * 4.1f;
+				fx_part(v3add(pos, v3(cosf(ang) * 1.0f, 0.3f, sinf(ang) * 1.0f)), v3(0, 1.2f, 0), 0x80B0FF, 0.08f, 1.4f, 1, -0.3f);
+			}
 			V3 fp = v3add(pos, v3(0, (a->st == ES_STAGGER ? 0.2f : 1.0f + 0.15f * sinf(g.time * 1.7f)), 0));
 			hum_draw(HM_QUEEN, &ps, fp, a->yaw, 1, col_mix(L, 0xB0C0FF, 0.25f), alpha, &a->tip, &a->base, &head);
 			billboard(a->tip, 0.5f + 0.08f * sinf(g.time * 6), 0x80C0FF, 0.75f);
@@ -420,6 +464,12 @@ static void drawActors(void) {
 		} break;
 		case A_COLOSSUS: {
 			hum_draw(HM_COLOSSUS, &ps, pos, a->yaw, 1, col_mix(L, 0xFFB080, 0.2f), alpha, &a->tip, &a->base, &head);
+			if (a->st != ES_DYING && ((int)(g.time * 60) % 3) == 0) {
+				// Glut steigt aus den Lavaadern
+				float ang = g.time * 7.3f;
+				V3 ep = v3add(pos, v3(cosf(ang) * 0.9f, 2.0f + fmodf(g.time * 3.1f, 3.0f), sinf(ang) * 0.6f));
+				fx_part(ep, v3(cosf(ang) * 0.3f, 1.6f, sinf(ang) * 0.3f), 0xFF8030, 0.12f, 0.9f, 1, -0.5f);
+			}
 			if (a->aux > 0 || a->st == ES_STAGGER) {
 				V3 core = v3add(pos, v3(sinf(a->yaw) * 0.75f, (a->st == ES_STAGGER ? 2.4f : 3.6f), cosf(a->yaw) * 0.75f));
 				billboard(core, 1.5f + 0.3f * sinf(g.time * 10), 0xFF8020, 0.85f);
@@ -437,7 +487,14 @@ static void drawActors(void) {
 			// rote Augen
 			V3 f = v3(sinf(a->yaw), 0, cosf(a->yaw)), r = v3(-cosf(a->yaw), 0, sinf(a->yaw));
 			for (int sd = -1; sd <= 1; sd += 2) billboard(v3add(head, v3add(v3scale(f, 0.1f), v3scale(r, sd * 0.04f))), 0.07f, 0xFF2030, 0.95f * alpha);
-			if (a->type == A_UMBRA) billboard(v3add(pos, v3(0, 1.0f, 0)), 1.6f, 0x5010A0, 0.25f * alpha);
+			if (a->type == A_UMBRA) {
+				billboard(v3add(pos, v3(0, 1.0f, 0)), 1.6f, 0x5010A0, 0.25f * alpha);
+				// Schattenschwaden steigen auf
+				if (((int)(g.time * 60) % 4) == 0) {
+					float ang = g.time * 5.1f;
+					fx_new(PT_SMOKE, v3add(pos, v3(cosf(ang) * 0.35f, 0.2f + fmodf(g.time * 2.3f, 1.4f), sinf(ang) * 0.35f)), v3(0, 0.8f, 0), 0x180828, 0.45f, 1.0f, 0, -0.2f);
+				}
+			}
 		} break;
 		case A_NPC: {
 			int model = a->npc == 1 ? HM_MERCHANT : (a->npc >= 3 ? HM_SPIRIT : HM_MIRA);
@@ -697,8 +754,12 @@ void render_world(void) {
 		float r = v3len(v3sub(m->bmax, ctr));
 		if (!visible(ctr, r, th->fogEnd)) continue;
 		gfx_draw(m, NULL, 0xFFFFFF, 1, 0);
+		Mesh* d = &g_lv.detail[i];
+		if (d->n && distXZ(ctr, s_eye) < DETAIL_DIST + r) gfx_draw(d, NULL, 0xFFFFFF, 1, 0);
 	}
 	drawObjects();
+	drawSconces();
+	flush(GM_ADD);
 	drawActors();
 	drawProj();
 	drawWarnings();

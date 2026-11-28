@@ -32,8 +32,12 @@ typedef struct {
 	Cell cells[LMAX * LMAX];
 	Light lights[MAX_LIGHTS];
 	int nlights;
-	Mesh chunk[NCH * NCH], water[NCH * NCH], lava[NCH * NCH];
+	Mesh chunk[NCH * NCH], water[NCH * NCH], lava[NCH * NCH], detail[NCH * NCH]; // detail: nur in der Naehe
 	int built;
+	struct { V3 p, n; } sconce[96]; // Wandfackeln (Flammen zeichnet der Renderer)
+	int nsconce;
+	V3 shaft[24];                    // Lichtstrahlen
+	int nshaft;
 } Level;
 
 extern Level g_lv;

@@ -449,8 +449,316 @@ static void grassTufts(Mesh* m, Cell* c, int x, int z) {
 	}
 }
 
+
+// ------------------------------------------------------------------ Details: Leisten, Treppen, Boegen, Fackeln, Deko je Gebiet
+static void appendBaked(Mesh* m, Mesh* t, const M4* x, float ao) { int from = m->n; mesh_append(m, t, x, 0xFFFFFF); bakeRange(m, from, ao); }
+static void appendGlow(Mesh* m, Mesh* t, const M4* x) { mesh_append(m, t, x, 0xFFFFFF); }
+
+static int isFloorCell(const Cell* c) { return c->type == C_FLOOR || c->type == C_RAMP; }
+static int plainFloor(const Cell* c) { return c->type == C_FLOOR && (c->ch == '.' || c->ch == ',' || c->ch == ';' || c->ch == ':' || c->ch == '_' || c->ch == '`' || c->ch == '-'); }
+
+// Sockelleiste und Sims an einer Wandflaeche (Dungeon)
+static void wallTrim(Mesh* m, float ax, float az, float bx, float bz, float b0, float b1, float t0, float t1, V3 n, unsigned tint, int tile) {
+	float ao[4] = { 0.7f, 0.7f, 0.95f, 0.95f }, ao2[4] = { 1, 1, 1, 1 };
+	float o = 0.08f, hb = 0.3f;
+	V3 A = v3(ax + n.x * o, 0, az + n.z * o), B = v3(bx + n.x * o, 0, bz + n.z * o);
+	quadB(m, v3(A.x, b0, A.z), v3(B.x, b1, B.z), v3(B.x, b1 + hb, B.z), v3(A.x, b0 + hb, A.z), n, ao, col_mul(tint, 0.85f), tile, 0, 0.15f);
+	quadB(m, v3(ax, b0 + hb, az), v3(bx, b1 + hb, bz), v3(B.x, b1 + hb, B.z), v3(A.x, b0 + hb, A.z), v3(0, 1, 0), ao2, col_mul(tint, 0.9f), tile, 0, 0.05f);
+	// Sims knapp unter der Mauerkrone
+	float oc = 0.14f, c0 = t0 - 0.42f, c1 = t1 - 0.42f, h = 0.22f;
+	V3 C = v3(ax + n.x * oc, 0, az + n.z * oc), D = v3(bx + n.x * oc, 0, bz + n.z * oc);
+	quadB(m, v3(C.x, c0, C.z), v3(D.x, c1, D.z), v3(D.x, c1 + h, D.z), v3(C.x, c0 + h, C.z), n, ao2, col_mul(tint, 1.05f), tile, 0.3f, 0.42f);
+	quadB(m, v3(ax, c0 + h, az), v3(bx, c1 + h, bz), v3(D.x, c1 + h, D.z), v3(C.x, c0 + h, C.z), v3(0, 1, 0), ao2, tint, tile, 0, 0.07f);
+	float aoU[4] = { 0.6f, 0.6f, 0.6f, 0.6f };
+	quadB(m, v3(ax, c0, az), v3(C.x, c0, C.z), v3(D.x, c1, D.z), v3(bx, c1, bz), v3(0, -1, 0), aoU, col_mul(tint, 0.7f), tile, 0, 0.07f);
+}
+
+// Treppe statt Rampe (Dungeon)
+static void stairs(Mesh* m, Cell* c, int x, int z, int tile, unsigned alb) {
+	float x0 = x * CS, z0 = z * CS;
+	int alongX = fabsf(c->c[0] - c->c[1]) > 0.01f;
+	float h0 = c->c[0], h1 = alongX ? c->c[1] : c->c[3];
+	const int K = 4;
+	float ao[4] = { 1, 1, 1, 1 }, aoR[4] = { 0.65f, 0.65f, 0.95f, 0.95f };
+	float prevTop = 0;
+	for (int j = 0; j < K; j++) {
+		float s0 = (float)j / K, s1 = (float)(j + 1) / K;
+		float top = h1 > h0 ? lerpf(h0, h1, s1) : lerpf(h0, h1, s0);
+		V3 q[4];
+		if (alongX) { q[0] = v3(x0 + s0 * CS, top, z0); q[1] = v3(x0 + s1 * CS, top, z0); q[2] = v3(x0 + s1 * CS, top, z0 + CS); q[3] = v3(x0 + s0 * CS, top, z0 + CS); }
+		else { q[0] = v3(x0, top, z0 + s0 * CS); q[1] = v3(x0 + CS, top, z0 + s0 * CS); q[2] = v3(x0 + CS, top, z0 + s1 * CS); q[3] = v3(x0, top, z0 + s1 * CS); }
+		quadB(m, q[3], q[2], q[1], q[0], v3(0, 1, 0), ao, col_mul(alb, 0.95f + 0.1f * (j & 1)), tile, 0, 0.25f);
+		if (j > 0) {
+			float lo = fminf(prevTop, top), hi = fmaxf(prevTop, top);
+			float sb = s0;
+			V3 nn = alongX ? v3(h1 > h0 ? -1 : 1, 0, 0) : v3(0, 0, h1 > h0 ? -1 : 1);
+			if (alongX) quadB(m, v3(x0 + sb * CS, lo, z0), v3(x0 + sb * CS, lo, z0 + CS), v3(x0 + sb * CS, hi, z0 + CS), v3(x0 + sb * CS, hi, z0), nn, aoR, col_mul(alb, 0.8f), tile, 0, 0.15f);
+			else quadB(m, v3(x0, lo, z0 + sb * CS), v3(x0 + CS, lo, z0 + sb * CS), v3(x0 + CS, hi, z0 + sb * CS), v3(x0, hi, z0 + sb * CS), nn, aoR, col_mul(alb, 0.8f), tile, 0, 0.15f);
+		}
+		prevTop = top;
+	}
+}
+
+// Torbogen um Tueren, Gitter und Durchgaenge
+static void archway(Mesh* m, Cell* c, int x, int z, const Theme* th) {
+	int wallsX = lvl_is_solid(lvl_cell(x - 1, z)->type) && lvl_is_solid(lvl_cell(x + 1, z)->type);
+	int wallsZ = lvl_is_solid(lvl_cell(x, z - 1)->type) && lvl_is_solid(lvl_cell(x, z + 1)->type);
+	if (!wallsX && !wallsZ) return;
+	Mesh t; mesh_init(&t);
+	g_meshTile = th->outdoor ? TX_ROCK : th->wallTex; g_meshUVScale = 0.5f;
+	unsigned col = col_mul(th->wallTint, 0.85f);
+	float hgt = c->type == C_BOSSDOOR ? 4.3f : 3.6f;
+	for (int sd = -1; sd <= 1; sd += 2) {
+		mesh_box(&t, v3(sd * 1.0f - 0.22f, 0, -1.22f), v3(sd * 1.0f + 0.22f, hgt, 1.22f), col);
+		mesh_box(&t, v3(sd * 1.0f - 0.3f, 0, -1.3f), v3(sd * 1.0f + 0.3f, 0.35f, 1.3f), col_mul(col, 0.9f));
+	}
+	mesh_box(&t, v3(-1.25f, hgt, -1.25f), v3(1.25f, hgt + 0.45f, 1.25f), col);
+	mesh_box(&t, v3(-0.22f, hgt - 0.15f, -1.32f), v3(0.22f, hgt + 0.55f, 1.32f), col_mul(col, 1.1f));
+	if (c->type == C_BOSSDOOR) {
+		g_meshTile = TX_WHITE;
+		for (int sd = -1; sd <= 1; sd += 2) mesh_ellipsoid(&t, v3(0, hgt + 0.2f, sd * 1.3f), v3(0.28f, 0.28f, 0.1f), 8, 5, 0xC8B898); // Schaedel
+	}
+	g_meshTile = TX_WHITE; g_meshUVScale = 1;
+	V3 ctr = v3((x + 0.5f) * CS, c->lvl * LVLH, (z + 0.5f) * CS);
+	M4 xf = m4trsY(ctr, wallsX ? 0 : PI / 2, 1);
+	appendBaked(m, &t, &xf, 0.85f);
+	mesh_free(&t);
+}
+
+static void collectSconces(void) {
+	g_lv.nsconce = 0;
+	if (g_lv.th->outdoor) return;
+	const int ndx[4] = { 0, 1, 0, -1 }, ndz[4] = { -1, 0, 1, 0 };
+	for (int z = 0; z < g_lv.h; z++)
+		for (int x = 0; x < g_lv.w; x++) {
+			Cell* c = lvl_cell(x, z);
+			if (c->type != C_WALL) continue;
+			for (int k = 0; k < 4; k++) {
+				Cell* nb = lvl_cell(x + ndx[k], z + ndz[k]);
+				if (!plainFloor(nb) || hsh(x * 4 + k, z, 61) > 0.16f) continue;
+				V3 n = v3(ndx[k], 0, ndz[k]);
+				V3 edge = v3((x + 0.5f) * CS + n.x * CS * 0.5f, nb->lvl * LVLH + 2.4f, (z + 0.5f) * CS + n.z * CS * 0.5f);
+				V3 p = v3mad(edge, n, 0.32f);
+				int close = 0;
+				for (int i = 0; i < g_lv.nsconce; i++) if (distXZ(g_lv.sconce[i].p, p) < 7) close = 1;
+				if (close || g_lv.nsconce >= 96) continue;
+				g_lv.sconce[g_lv.nsconce].p = p; g_lv.sconce[g_lv.nsconce].n = n; g_lv.nsconce++;
+			}
+		}
+	// Lichtstrahlen aus Ritzen in der Decke
+	g_lv.nshaft = 0;
+	for (int z = 1; z < g_lv.h - 1; z++)
+		for (int x = 1; x < g_lv.w - 1; x++) {
+			Cell* c = lvl_cell(x, z);
+			if (!plainFloor(c) || hsh(x, z, 77) > 0.03f || g_lv.nshaft >= 24) continue;
+			int open = 1;
+			for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if (!isFloorCell(lvl_cell(x + dx, z + dz))) open = 0;
+			if (open) g_lv.shaft[g_lv.nshaft++] = v3((x + 0.5f) * CS, c->lvl * LVLH, (z + 0.5f) * CS);
+		}
+}
+
+static void sconceModel(Mesh* m, V3 p, V3 n) {
+	Mesh t; mesh_init(&t);
+	g_meshTile = TX_METAL;
+	V3 wall = v3mad(p, n, -0.32f);
+	mesh_capsule(&t, v3(wall.x, wall.y - 0.35f, wall.z), v3(p.x, p.y - 0.25f, p.z), 0.025f, 0.02f, 5, 0x3A3A40);
+	mesh_box(&t, v3(wall.x - 0.08f, wall.y - 0.45f, wall.z - 0.08f), v3(wall.x + 0.08f, wall.y - 0.2f, wall.z + 0.08f), 0x4A4A50);
+	float cp[] = { 0.03f, -0.25f, 0.09f, -0.12f, 0.11f, -0.02f };
+	mesh_lathe(&t, p, cp, 3, 6, 1, 1, 0x505058);
+	g_meshTile = TX_WOOD;
+	mesh_capsule(&t, v3(p.x, p.y - 0.2f, p.z), v3(p.x, p.y + 0.02f, p.z), 0.035f, 0.03f, 5, 0x8A6040);
+	g_meshTile = TX_WHITE;
+	appendBaked(m, &t, NULL, 0.9f);
+	mesh_free(&t);
+}
+
+// Deko je Gebiet auf einer Bodenzelle
+static void decorCell(Mesh* m, Cell* c, int x, int z, const Theme* th) {
+	if (!plainFloor(c)) return;
+	const int ndx[4] = { 0, 1, 0, -1 }, ndz[4] = { -1, 0, 1, 0 };
+	int wk = -1;
+	for (int k = 0; k < 4; k++) { Cell* nb = lvl_cell(x + ndx[k], z + ndz[k]); if (nb->type == C_WALL && nb != &s_wallCell) { wk = k; break; } }
+	float h1 = hsh(x, z, 101), h2 = hsh(x, z, 102), h3 = hsh(x, z, 103);
+	float fy = c->lvl * LVLH;
+	V3 ctr = v3((x + 0.5f) * CS, fy, (z + 0.5f) * CS);
+	V3 wn = wk >= 0 ? v3(ndx[wk], 0, ndz[wk]) : v3(0, 0, 0);   // Richtung zur Wand
+	V3 side = v3(-wn.z, 0, wn.x);
+	V3 atWall = v3mad(ctr, wn, CS * 0.5f - 0.02f);               // Wandflaeche (Mitte der Kante)
+	Mesh t; mesh_init(&t);
+	int id = g_lv.id;
+	if (id == MAP_FOREST || (id == MAP_OVER && c->ch == '.')) {
+		if (id == MAP_FOREST && wk >= 0 && h1 < 0.5f) {
+			// Ranken haengen von der Mauerkrone
+			Cell* w = lvl_cell(x + ndx[wk], z + ndz[wk]);
+			float top = w->c[0] - 0.2f;
+			int ns = 2 + (int)(h2 * 3);
+			for (int i = 0; i < ns; i++) {
+				float off = (hsh(x + i, z, 104) - 0.5f) * 1.6f, len = 1.2f + hsh(x, z + i, 105) * (top - fy - 1.2f);
+				V3 a = v3mad(v3mad(atWall, side, off), wn, -0.05f);
+				float w2 = 0.22f;
+				for (int sgt = 0; sgt < 3; sgt++) {
+					float y0 = top - len * sgt / 3, y1 = top - len * (sgt + 1) / 3;
+					V3 p0 = v3add(a, v3scale(side, -w2)), p1 = v3add(a, v3scale(side, w2));
+					float ao[4] = { 0.8f, 0.8f, 0.8f, 0.8f };
+					quadB(m, v3(p0.x, y1, p0.z), v3(p1.x, y1, p1.z), v3(p1.x, y0, p1.z), v3(p0.x, y0, p0.z), v3scale(wn, -1), ao, 0xC0E0A0, TX_LEAVES, 0, 1);
+					w2 *= 0.85f;
+				}
+			}
+		}
+		if (id == MAP_FOREST && wk >= 0 && h2 < 0.12f) {
+			g_meshTile = TX_BARK;
+			for (int i = 0; i < 2; i++) {
+				V3 a = v3mad(v3mad(atWall, side, (i - 1) * 0.5f), v3(0, 1, 0), 0.3f + i * 0.2f);
+				V3 b = v3mad(v3mad(ctr, side, (i - 1) * 0.7f + (h3 - 0.5f)), wn, -0.3f);
+				b.y = fy + 0.05f;
+				mesh_capsule(&t, a, b, 0.09f, 0.03f, 4, 0x8A7050);
+			}
+			g_meshTile = TX_WHITE;
+			appendBaked(m, &t, NULL, 0.8f); mesh_clear(&t);
+		}
+		if (h3 < (id == MAP_FOREST ? 0.035f : 0.02f)) {
+			// Pilzgruppe (im Hain leuchtend)
+			int glow = id == MAP_FOREST;
+			for (int i = 0; i < 3; i++) {
+				V3 b = v3add(ctr, v3((hsh(x + i, z, 106) - 0.5f) * 1.2f, 0, (hsh(x, z + i, 107) - 0.5f) * 1.2f));
+				float s = 0.6f + 0.6f * hsh(x + i, z + i, 108);
+				Mesh st; mesh_init(&st);
+				mesh_cyl_y2(&st, b, 0.035f * s, 0.028f * s, 0.24f * s, 4, 0xE0D8C0, 0);
+				appendBaked(m, &st, NULL, 0.9f); mesh_free(&st);
+				mesh_ellipsoid(&t, v3add(b, v3(0, 0.24f * s, 0)), v3(0.13f * s, 0.07f * s, 0.13f * s), 6, 3, glow ? 0x70FFD0 : 0xC03028);
+			}
+			if (glow) appendGlow(m, &t, NULL); else appendBaked(m, &t, NULL, 1);
+			mesh_clear(&t);
+		}
+		if (id == MAP_OVER && h1 < 0.06f) {
+			// Blumen
+			unsigned cols[4] = { 0xB0C8FF, 0xF0E080, 0xF4F0F0, 0xE0A0C0 };
+			unsigned fc = cols[(int)(h2 * 4) & 3];
+			for (int i = 0; i < 5; i++) {
+				V3 b = v3add(ctr, v3((hsh(x + i, z, 109) - 0.5f) * 1.5f, 0, (hsh(x, z + i, 110) - 0.5f) * 1.5f));
+				b.y = lvl_ground(b.x, b.z);
+				float hgt = 0.2f + 0.15f * hsh(i, x, 111);
+				Mesh st; mesh_init(&st);
+				mesh_tri(&st, v3add(b, v3(-0.012f, 0, 0)), v3add(b, v3(0.012f, 0, 0)), v3add(b, v3(0, hgt, 0)), 0x508030);
+				V3 hp = v3add(b, v3(0, hgt, 0));
+				float a = i * 1.1f;
+				V3 d1 = v3(cosf(a) * 0.07f, 0, sinf(a) * 0.07f), d2 = v3(-sinf(a) * 0.07f, 0, cosf(a) * 0.07f);
+				mesh_quad(&st, v3sub(hp, d1), v3sub(hp, d2), v3add(hp, d1), v3add(hp, d2), fc);
+				mesh_quad(&st, v3add(v3sub(hp, v3scale(d1, 0.35f)), v3(0, 0.005f, 0)), v3add(v3sub(hp, v3scale(d2, 0.35f)), v3(0, 0.005f, 0)), v3add(v3add(hp, v3scale(d1, 0.35f)), v3(0, 0.005f, 0)), v3add(v3add(hp, v3scale(d2, 0.35f)), v3(0, 0.005f, 0)), 0xF0C040);
+				appendBaked(m, &st, NULL, 1); mesh_free(&st);
+			}
+		}
+		if (id == MAP_OVER && (wk >= 0 || lvl_cell(x + 1, z)->type == C_TREE || lvl_cell(x, z + 1)->type == C_TREE) && h2 < 0.22f) {
+			// Busch aus Blattkugeln
+			g_meshTile = TX_LEAVES;
+			V3 b = v3add(ctr, v3((h3 - 0.5f) * 0.8f, 0, (h1 - 0.5f) * 0.8f));
+			b.y = lvl_ground(b.x, b.z);
+			for (int i = 0; i < 3; i++) {
+				float r = 0.45f + 0.25f * hsh(x + i, z, 112);
+				mesh_ellipsoid(&t, v3add(b, v3((i - 1) * 0.4f, r * 0.7f, (hsh(i, z, 113) - 0.5f) * 0.4f)), v3(r, r * 0.85f, r), 6, 4, 0xA8D090);
+			}
+			g_meshTile = TX_WHITE;
+			appendBaked(m, &t, NULL, 0.85f); mesh_clear(&t);
+		}
+	}
+	if (id == MAP_CRYPT || id == MAP_TOWER) {
+		if (wk >= 0 && h1 < (id == MAP_CRYPT ? 0.1f : 0.08f)) {
+			// Kristallgruppe an der Wand (leuchtet)
+			g_meshTile = TX_CRYSTAL;
+			unsigned cc = id == MAP_CRYPT ? 0xA0D0FF : 0xD0A0FF;
+			V3 b = v3mad(atWall, wn, -0.35f);
+			b.y = fy;
+			for (int i = 0; i < 4; i++) {
+				float a = i * 1.3f + h2 * 5;
+				V3 dir = v3norm(v3add(v3add(v3scale(wn, -0.4f), v3(0, 1, 0)), v3scale(side, sinf(a) * 0.6f)));
+				float len = 0.5f + 0.8f * hsh(x + i, z, 114);
+				V3 base = v3add(b, v3scale(side, (i - 2) * 0.18f));
+				mesh_capsule(&t, base, v3mad(base, dir, len), 0.1f + 0.05f * (i & 1), 0.01f, 4, cc);
+			}
+			g_meshTile = TX_WHITE;
+			appendGlow(m, &t, NULL); mesh_clear(&t);
+		}
+		if (h2 < 0.03f) {
+			// Knochen und Schaedel
+			V3 b = v3add(ctr, v3((h3 - 0.5f) * 1.2f, 0, (h1 - 0.5f) * 1.2f));
+			mesh_ellipsoid(&t, v3add(b, v3(0, 0.1f, 0)), v3(0.1f, 0.1f, 0.11f), 5, 4, 0xD8D0B8);
+			mesh_ellipsoid(&t, v3add(b, v3(0.02f, 0.1f, 0.08f)), v3(0.025f, 0.028f, 0.02f), 4, 3, 0x201810);
+			mesh_ellipsoid(&t, v3add(b, v3(-0.04f, 0.1f, 0.08f)), v3(0.025f, 0.028f, 0.02f), 4, 3, 0x201810);
+			for (int i = 0; i < 3; i++) { float a = i * 2.1f + h2 * 7; mesh_capsule(&t, v3add(b, v3(cosf(a) * 0.15f, 0.03f, sinf(a) * 0.15f)), v3add(b, v3(cosf(a) * 0.5f, 0.03f, sinf(a) * 0.45f)), 0.025f, 0.02f, 4, 0xD0C8B0); }
+			appendBaked(m, &t, NULL, 0.9f); mesh_clear(&t);
+		}
+		if (id == MAP_CRYPT && h3 < 0.03f) {
+			// Urne
+			g_meshTile = TX_DIRT;
+			float up[] = { 0.12f, 0, 0.22f, 0.15f, 0.25f, 0.35f, 0.16f, 0.6f, 0.12f, 0.7f, 0.15f, 0.75f };
+			mesh_lathe(&t, ctr, up, 6, 8, 1, 1, 0x8090A8);
+			g_meshTile = TX_WHITE;
+			appendBaked(m, &t, NULL, 0.9f); mesh_clear(&t);
+		}
+	}
+	if (id == MAP_ASH || c->ch == '`') {
+		if (id == MAP_ASH && wk >= 0 && h1 < 0.12f) {
+			// Kette haengt von der Mauerkrone
+			Cell* w = lvl_cell(x + ndx[wk], z + ndz[wk]);
+			float top = w->c[0] - 0.1f, len = 1.5f + 2.0f * h2;
+			V3 a = v3mad(v3mad(atWall, side, (h3 - 0.5f) * 1.4f), wn, -0.12f);
+			g_meshTile = TX_METAL;
+			int links = (int)(len / 0.16f);
+			for (int i = 0; i < links; i++) {
+				float y = top - i * 0.16f;
+				V3 o = (i & 1) ? v3scale(side, 0.045f) : v3scale(wn, 0.045f);
+				V3 th = (i & 1) ? v3scale(wn, 0.012f) : v3scale(side, 0.012f);
+				V3 mn = v3(a.x - fabsf(o.x) - fabsf(th.x), y - 0.15f, a.z - fabsf(o.z) - fabsf(th.z));
+				V3 mx = v3(a.x + fabsf(o.x) + fabsf(th.x), y, a.z + fabsf(o.z) + fabsf(th.z));
+				mesh_box(&t, mn, mx, 0x48484E);
+			}
+			g_meshTile = TX_WHITE;
+			appendBaked(m, &t, NULL, 0.9f); mesh_clear(&t);
+		}
+		if (h2 < (id == MAP_ASH ? 0.2f : 0.08f)) {
+			// gluehende Risse im Boden
+			V3 p = v3add(ctr, v3((h3 - 0.5f) * 1.0f, 0, (h1 - 0.5f) * 1.0f));
+			float a = h2 * 40;
+			for (int i = 0; i < 4; i++) {
+				V3 q = v3add(p, v3(cosf(a) * 0.35f, 0, sinf(a) * 0.35f));
+				p.y = lvl_ground(p.x, p.z) + 0.02f; q.y = lvl_ground(q.x, q.z) + 0.02f;
+				V3 sd = v3scale(v3norm(v3(-(q.z - p.z), 0, q.x - p.x)), 0.035f);
+				mesh_vert(&t, v3sub(p, sd), v3(0, 1, 0), 0xFF7020, 1); mesh_vert(&t, v3add(p, sd), v3(0, 1, 0), 0xFF7020, 1); mesh_vert(&t, v3add(q, sd), v3(0, 1, 0), 0xFFA040, 1);
+				mesh_vert(&t, v3sub(p, sd), v3(0, 1, 0), 0xFF7020, 1); mesh_vert(&t, v3add(q, sd), v3(0, 1, 0), 0xFFA040, 1); mesh_vert(&t, v3sub(q, sd), v3(0, 1, 0), 0xFFA040, 1);
+				p = q; a += (hsh(i, x + z, 115) - 0.5f) * 2.0f;
+			}
+			appendGlow(m, &t, NULL); mesh_clear(&t);
+		}
+		if (h3 < 0.06f) {
+			g_meshTile = TX_ROCK;
+			for (int i = 0; i < 4; i++) {
+				V3 b = v3add(ctr, v3((hsh(x + i, z, 116) - 0.5f) * 1.5f, 0.08f, (hsh(x, z + i, 117) - 0.5f) * 1.5f));
+				float r = 0.1f + 0.15f * hsh(i, x, 118);
+				mesh_ellipsoid(&t, b, v3(r, r * 0.7f, r * 1.1f), 4, 3, 0x8A8078);
+			}
+			g_meshTile = TX_WHITE;
+			appendBaked(m, &t, NULL, 0.8f); mesh_clear(&t);
+		}
+	}
+	if (id == MAP_OVER && c->ch == '.' && h3 > 0.97f) {
+		g_meshTile = TX_ROCK;
+		for (int i = 0; i < 3; i++) {
+			V3 b = v3add(ctr, v3((hsh(x + i, z, 119) - 0.5f) * 1.4f, 0, (hsh(x, z + i, 120) - 0.5f) * 1.4f));
+			b.y = lvl_ground(b.x, b.z) + 0.05f;
+			float r = 0.12f + 0.2f * hsh(i, z, 121);
+			mesh_ellipsoid(&t, b, v3(r * 1.2f, r * 0.7f, r), 5, 3, 0xA09888);
+		}
+		g_meshTile = TX_WHITE;
+		appendBaked(m, &t, NULL, 0.85f); mesh_clear(&t);
+	}
+	mesh_free(&t);
+	g_meshTile = TX_WHITE; g_meshUVScale = 1;
+}
+
 static void buildChunk(int chx, int chz) {
 	Mesh* m = &g_lv.chunk[chz * NCH + chx];
+	Mesh* dm = &g_lv.detail[chz * NCH + chx];
+	mesh_init(dm);
 	Mesh* wm = &g_lv.water[chz * NCH + chx];
 	Mesh* lm = &g_lv.lava[chz * NCH + chx];
 	mesh_init(m); mesh_init(wm); mesh_init(lm);
@@ -481,6 +789,7 @@ static void buildChunk(int chx, int chz) {
 					else { b0 = nb->c[opp[k][1]]; b1 = nb->c[opp[k][0]]; if (lvl_is_solid(nb->type)) b0 = b1 = nb->lvl * LVLH; }
 					V3 a = p[ex[k][0]], b = p[ex[k][1]];
 					wallFace(m, a.x, a.z, b.x, b.z, b0, b1, a.y, b.y, v3(ndx[k], 0, ndz[k]), tint, tile, nb->type != C_PIT);
+					if (!th->outdoor && isFloorCell(nb) && a.y - b0 > 1.5f) wallTrim(m, a.x, a.z, b.x, b.z, b0, b1, a.y, b.y, v3(ndx[k], 0, ndz[k]), tint, tile);
 				}
 				continue;
 			}
@@ -524,8 +833,11 @@ static void buildChunk(int chx, int chz) {
 					quadB(m, q[0], q[1], q[2], q[3], v3(0, 1, 0), ao1, 0x506050, TX_DIRT, 0, 1);
 				}
 			} else {
-				quadB(m, p[0], p[1], p[2], p[3], n, ao, alb, tile, 0, 1);
-				if (th->outdoor && c->type == C_FLOOR && c->ch == '.' && tile == TX_GRASS) grassTufts(m, c, x, z);
+				if (!th->outdoor && c->type == C_RAMP) stairs(m, c, x, z, tile, alb);
+				else quadB(m, p[0], p[1], p[2], p[3], n, ao, alb, tile, 0, 1);
+				if (th->outdoor && c->type == C_FLOOR && c->ch == '.' && tile == TX_GRASS) grassTufts(dm, c, x, z);
+				decorCell(dm, c, x, z, th);
+				if (c->type == C_DOOR || c->type == C_BOSSDOOR || c->type == C_GATE || c->type == C_SEALGATE || (c->type == C_WARP && !th->outdoor)) archway(m, c, x, z, th);
 			}
 			// Stufenkanten zu tieferen Nachbarn (Klippen, Gruben)
 			for (int k = 0; k < 4; k++) {
@@ -545,8 +857,13 @@ static void buildChunk(int chx, int chz) {
 			}
 			if (c->ch == 'T' || c->ch == 'g' || c->ch == 'R') propModel(m, c, x, z);
 		}
-	mesh_bounds(m); mesh_bounds(wm); mesh_bounds(lm);
-	gfx_upload(m); gfx_upload(wm); gfx_upload(lm);
+	// Wandfackeln dieses Chunks
+	for (int i = 0; i < g_lv.nsconce; i++) {
+		int cx = lvl_cx(g_lv.sconce[i].p.x), cz = lvl_cx(g_lv.sconce[i].p.z);
+		if (cx / CHUNK == chx && cz / CHUNK == chz) sconceModel(dm, g_lv.sconce[i].p, g_lv.sconce[i].n);
+	}
+	mesh_bounds(m); mesh_bounds(wm); mesh_bounds(lm); mesh_bounds(dm);
+	gfx_upload(m); gfx_upload(wm); gfx_upload(lm); gfx_upload(dm);
 }
 
 static void addLight(V3 p, float r, unsigned col, float k) {
@@ -557,6 +874,10 @@ static void addLight(V3 p, float r, unsigned col, float k) {
 
 static void collectLights(void) {
 	g_lv.nlights = 0;
+	for (int i = 0; i < g_lv.nsconce; i++) {
+		unsigned col = g_lv.id == MAP_CRYPT ? 0x90B8FF : (g_lv.id == MAP_TOWER ? 0xB080FF : (g_lv.id == MAP_ASH ? 0xFF8A40 : 0xFFB060));
+		addLight(v3add(g_lv.sconce[i].p, v3(0, 0.3f, 0)), 8.0f, col, 1.05f);
+	}
 	for (int z = 0; z < g_lv.h; z++)
 		for (int x = 0; x < g_lv.w; x++) {
 			Cell* c = lvl_cell(x, z);
@@ -575,8 +896,8 @@ static void collectLights(void) {
 void lvl_unload(void) {
 	if (!g_lv.built) return;
 	for (int i = 0; i < NCH * NCH; i++) {
-		gfx_release(&g_lv.chunk[i]); gfx_release(&g_lv.water[i]); gfx_release(&g_lv.lava[i]);
-		mesh_free(&g_lv.chunk[i]); mesh_free(&g_lv.water[i]); mesh_free(&g_lv.lava[i]);
+		gfx_release(&g_lv.chunk[i]); gfx_release(&g_lv.water[i]); gfx_release(&g_lv.lava[i]); gfx_release(&g_lv.detail[i]);
+		mesh_free(&g_lv.chunk[i]); mesh_free(&g_lv.water[i]); mesh_free(&g_lv.lava[i]); mesh_free(&g_lv.detail[i]);
 	}
 	g_lv.built = 0;
 }
@@ -592,10 +913,11 @@ void lvl_load(int mapId) {
 	s_sunR = colR(th->sun); s_sunG = colG(th->sun); s_sunB = colB(th->sun);
 	parse(g_lv.def);
 	computeHeights();
+	collectSconces();
 	collectLights();
 	for (int cz = 0; cz < NCH; cz++)
 		for (int cx = 0; cx < NCH; cx++) {
-			if (cx * CHUNK >= g_lv.w || cz * CHUNK >= g_lv.h) { mesh_init(&g_lv.chunk[cz * NCH + cx]); mesh_init(&g_lv.water[cz * NCH + cx]); mesh_init(&g_lv.lava[cz * NCH + cx]); continue; }
+			if (cx * CHUNK >= g_lv.w || cz * CHUNK >= g_lv.h) { mesh_init(&g_lv.chunk[cz * NCH + cx]); mesh_init(&g_lv.water[cz * NCH + cx]); mesh_init(&g_lv.lava[cz * NCH + cx]); mesh_init(&g_lv.detail[cz * NCH + cx]); continue; }
 			buildChunk(cx, cz);
 		}
 	g_lv.built = 1;
