@@ -1,0 +1,149 @@
+// Spielzustand: Spieler, Gegner, Objekte, Geschosse, Partikel, Fortschritt
+#pragma once
+#include "level.h"
+#include "models.h"
+
+// Eingabe (plattformunabhaengig)
+enum { IN_A = 1, IN_B = 2, IN_X = 4, IN_Y = 8, IN_L = 16, IN_R = 32, IN_ZL = 64, IN_ZR = 128, IN_START = 256, IN_SELECT = 512 };
+typedef struct { float mx, my, cx, cy; unsigned down, held; } Input;
+
+enum { IT_BOW, IT_BOMB, IT_HOOK, IT_COUNT };
+
+enum {
+	A_HUSK, A_HOUND, A_ARCHER, A_KNIGHT, A_WISP, A_BONE, A_STAG, A_QUEEN, A_COLOSSUS, A_UMBRA, A_SHADE, A_NPC, A_TYPES
+};
+
+typedef struct {
+	int type, alive, spawn;
+	V3 p, kv;
+	float vy, yaw;
+	float hp, maxhp, poise, poiseMax;
+	int st, atk, hitId, phase, npc, aware, done;
+	float t, cool, hurtT, aux, aux2, walkPh, flash, barrier;
+	V3 home, tgt;
+	V3 tip, base;
+} Actor;
+
+enum { PR_ARROW, PR_EARROW, PR_ORB, PR_BOMB, PR_FIRE, PR_WAVE, PR_HOOK };
+typedef struct { int type, alive, owner; V3 p, v; float t, life, dmg; } Proj;
+
+typedef struct { V3 p, v; float life, max, size, grav; unsigned col; int add; } Part;
+
+enum {
+	O_CHEST, O_DOOR, O_BOSSDOOR, O_GATE, O_SEALGATE, O_CRACK, O_BLOCK, O_CRYSTAL, O_EYE, O_PLATE, O_SHRINE, O_POT,
+	O_HOOK, O_BRAZIER, O_WARP, O_NPC, O_REWARD, O_PORTAL, O_DROP, O_PICKUP, O_MIRROR
+};
+typedef struct {
+	int type, alive, cx, cz, idx, group, param, state, axis;
+	float t, anim;
+	V3 p;
+} Obj;
+
+enum {
+	PS_MOVE, PS_ROLL, PS_ATK, PS_CHARGE, PS_SPIN, PS_HEAVY, PS_HURT, PS_DRINK, PS_BOW, PS_THROW, PS_HOOKSHOT, PS_HOOKFLY,
+	PS_RIPOSTE, PS_FALL, PS_DEAD, PS_OPEN, PS_REST, PS_KNOCK
+};
+
+typedef struct {
+	V3 p, safe, kv;
+	float vy, yaw;
+	int st, combo, buffered, onGround, lock, sprint, blocking, hitId, hookObj, riposte;
+	float t, hp, sta, staDelay, iframe, hurtT, parryT, walkPh, aimYaw, aimPitch, draw, charge, flash;
+	float blockT;
+	V3 hookP, hookTgt, tip, base, trail[8][2];
+	int ntrail;
+} Player;
+
+typedef struct { V3 eye, target; float yaw, pitch, dist, fov; float shake; } Cam;
+
+#define SAVE_MAGIC 0x554D4232u // "UMB2"
+typedef struct {
+	unsigned magic;
+	unsigned char map, shrineMap, shrineIdx, vit, end, str, level;
+	unsigned char flasks, flasksMax, items, arrows, bombs, curItem;
+	unsigned char keys[MAP_COUNT], bigKey, seals, bossDead, story, cleared, shards;
+	unsigned glut, deaths, playTime;
+	unsigned done[MAP_COUNT][8];
+	unsigned lit[MAP_COUNT];
+	unsigned char dropMap; float dropX, dropY, dropZ; unsigned dropAmt;
+	unsigned char visited[MAP_COUNT][LMAX * LMAX / 8];
+	unsigned char talk[16];
+} SaveData;
+
+#define MAX_ACT 48
+#define MAX_PROJ 48
+#define MAX_PART 400
+#define MAX_OBJ 160
+
+// Ereignisse fuer die Oberflaeche
+enum { UI_NONE, UI_REST, UI_DIALOG, UI_DEAD, UI_ENDING, UI_ITEMGET };
+
+typedef struct {
+	SaveData sv;
+	Player pl;
+	Actor act[MAX_ACT];
+	int nact;
+	Proj pr[MAX_PROJ];
+	Part pt[MAX_PART];
+	Obj ob[MAX_OBJ];
+	int nob;
+	Cam cam;
+	float time, hitstop, fade, fadeDir, deadT;
+	int pendMap, pendWarp, pendMode;   // Kartenwechsel nach Abblende
+	int ui;                            // UI_*: Oberflaeche zeigt Menue/Dialog
+	int interact, interactKind;        // Objekt/NPC in Reichweite (-1: keins)
+	int bossIdx;
+	char msg[96]; float msgT;
+	char big[48]; float bigT;          // grosse Einblendung (Gebiet, Boss besiegt ...)
+	const char* dlg[12]; int dlgN, dlgI, dlgSpeaker;
+	int itemGet;                       // gezeigtes Item bei UI_ITEMGET
+	int newArea;
+} Game;
+
+extern Game g;
+
+// Spawnarten
+enum { SP_WARP, SP_SHRINE, SP_START, SP_KEEP };
+
+void game_new(void);
+void game_continue(void);
+void game_enter_map(int map, int idx, int mode);
+void game_update(float dt, const Input* in);
+void game_rest(void);                 // am Schrein ausruhen
+int game_level_cost(void);
+void game_level_up(int stat);
+void game_warp_to_shrine(int map, int idx);
+void game_dialog_next(void);
+float game_max_hp(void);
+float game_max_sta(void);
+int game_has(int item);
+const char* game_item_name(int it);
+int game_shrine_lit(int map, int idx);
+void game_close_ui(void);
+
+// intern (zwischen game.c, player.c, enemy.c)
+void fx_burst(V3 p, int n, unsigned col, float speed, float size, float life, int add, float grav);
+void fx_part(V3 p, V3 v, unsigned col, float size, float life, int add, float grav);
+void game_msg(const char* m);
+void game_big(const char* m);
+int proj_spawn(int type, V3 p, V3 v, float dmg, int owner);
+void player_update(float dt, const Input* in);
+int player_damage(float dmg, V3 from, int unblockable, float knock); // 0 Treffer, 1 geblockt, 2 pariert, 3 ausgewichen
+void enemy_update(Actor* a, float dt);
+void enemy_damage(Actor* a, float dmg, float poiseDmg, V3 from, int kind);
+Actor* actor_spawn(int type, V3 p);
+void cam_update(float dt, const Input* in);
+int obj_done(int idx);
+void obj_set_done(int idx);
+void game_explosion(V3 p, float r, float dmg);
+void game_hit_objects(V3 p, float r, int kind); // kind: 0 Schwert, 1 Pfeil, 2 Bombe
+int game_hook_target(V3 from, float yaw, V3* out, int* objIdx, int* actIdx);
+const char* enemy_name(int type);
+float player_damage_out(void);
+void game_do_interact(void);
+int game_try_push(V3 dir, float dt);
+float actor_radius(const Actor* a);
+float actor_height(const Actor* a);
+
+// gemeinsame Gegnerzustaende
+enum { ES_IDLE, ES_CHASE, ES_WIND, ES_ACTIVE, ES_RECOVER, ES_STAGGER, ES_PARRIED, ES_DYING, ES_S1, ES_S2, ES_S3, ES_S4, ES_S5 };
