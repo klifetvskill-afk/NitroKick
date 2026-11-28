@@ -197,7 +197,7 @@ static void buildMisc(void) {
 
 // ---------------------------------------------------------------- Arena
 static float profTop(const MapDef* m, float ax) {
-	float W = m->W, H = m->H, R = m->R, GD = m->GD, G1 = ARENA_RB + m->GH;
+	float W = m->W, H = m->H, R = m->R, GD = m->GD, G1 = goal_y1(m);
 	if (ax <= W - R) return H;
 	if (ax <= W) { float d = ax - (W - R); return H - R + sqrtf(fmaxf(0, R * R - d * d)); }
 	if (ax <= W + GD - GOAL_RR) return G1;
@@ -208,9 +208,10 @@ static float profBottom(const MapDef* m, float ax) {
 	float W = m->W, GD = m->GD, RB = ARENA_RB;
 	if (ax <= W - RB) return 0;
 	if (ax <= W) { float d = ax - (W - RB); return RB - sqrtf(fmaxf(0, RB * RB - d * d)); }
-	if (ax <= W + GD - GOAL_RR) return RB;
+	float G0 = goal_y0(m);
+	if (ax <= W + GD - GOAL_RR) return G0;
 	float d = ax - (W + GD - GOAL_RR);
-	return RB + GOAL_RR - sqrtf(fmaxf(0, GOAL_RR * GOAL_RR - d * d));
+	return G0 + GOAL_RR - sqrtf(fmaxf(0, GOAL_RR * GOAL_RR - d * d));
 }
 
 static void shiftZ(Mesh* m, int from, float dz) { for (int k = from; k < m->n; k++) m->v[k].z += dz; }
@@ -434,14 +435,14 @@ static void buildArena(const MapDef* mp) {
 		float t = profTop(mp, fabsf(x)) - 0.6f;
 		{ float yb0 = profBottom(mp, fabsf(x)) + 0.6f; mesh_quad(&s_arenaUnlit, v3(x - 0.06f, yb0, -Z + 0.03f), v3(x + 0.06f, yb0, -Z + 0.03f), v3(x + 0.06f, t, -Z + 0.03f), v3(x - 0.06f, t, -Z + 0.03f), col_mul(mp->wallAccent, 0.8f)); }
 	}
-	{ float yb = ARENA_RB + GH + 0.8f; mesh_quad(&s_arenaUnlit, v3(-W + 0.5f, yb, -Z + 0.04f), v3(W - 0.5f, yb, -Z + 0.04f), v3(W - 0.5f, yb + 0.2f, -Z + 0.04f), v3(-W + 0.5f, yb + 0.2f, -Z + 0.04f), mp->wallAccent); }
+	{ float yb = goal_y1(mp) + 0.8f; mesh_quad(&s_arenaUnlit, v3(-W + 0.5f, yb, -Z + 0.04f), v3(W - 0.5f, yb, -Z + 0.04f), v3(W - 0.5f, yb + 0.2f, -Z + 0.04f), v3(-W + 0.5f, yb + 0.2f, -Z + 0.04f), mp->wallAccent); }
 	// Tornetz
 	for (int t = 0; t < 2; t++) {
 		float s = t == 0 ? -1.0f : 1.0f;
 		unsigned nc = col_mix(teamCol(t), 0xFFFFFF, 0.5f);
 		for (float x = W + 0.7f; x < XE - 0.05f; x += 0.7f)
 			mesh_beam(&s_arenaUnlit, v3(s * x, profBottom(mp, x), -Z + 0.06f), v3(s * x, profTop(mp, x), -Z + 0.06f), 0.025f, nc);
-		for (float y = ARENA_RB + 0.7f; y < ARENA_RB + GH - 0.05f; y += 0.7f)
+		for (float y = goal_y0(mp) + 0.7f; y < goal_y1(mp) - 0.05f; y += 0.7f)
 			mesh_beam(&s_arenaUnlit, v3(s * W, y, -Z + 0.06f), v3(s * (XE - 0.05f), y, -Z + 0.06f), 0.025f, nc);
 	}
 	// Waende / Decke / Tor als Extrusion entlang z
@@ -480,7 +481,7 @@ static void buildArena(const MapDef* mp) {
 	for (int t = 0; t < 2; t++) {
 		float x = (t == 0 ? -1 : 1) * W;
 		unsigned tc = col_mix(teamCol(t), 0xFFFFFF, 0.15f);
-		float y0 = ARENA_RB, y1 = ARENA_RB + GH;
+		float y0 = goal_y0(mp), y1 = goal_y1(mp);
 		mesh_beam(&s_arenaUnlit, v3(x, y0, Z), v3(x, y1, Z), 0.2f, tc);
 		mesh_beam(&s_arenaUnlit, v3(x, y0, -Z + 0.1f), v3(x, y1, -Z + 0.1f), 0.2f, tc);
 		mesh_beam(&s_arenaUnlit, v3(x, y1, -Z), v3(x, y1, Z), 0.2f, tc);
@@ -568,6 +569,7 @@ static M4 carMatrix(const Car* c, float z) {
 	M4 r = m4rotZ(c->ang);
 	m = m4mul(&m, &r);
 	if (c->face < 0) { M4 f = m4rotX(PI); m = m4mul(&m, &f); }
+	if (c->rollAngle != 0) { M4 rr = m4rotX(c->rollAngle); m = m4mul(&m, &rr); } // Air Roll
 	if (c->turnAnim > 0) { M4 y = m4rotY(PI * c->turnAnim * c->turnAnim); m = m4mul(&m, &y); }
 	if (c->rollAnim > 0) { M4 x = m4rotX(PI * c->rollAnim); m = m4mul(&m, &x); }
 	return m;
@@ -720,4 +722,18 @@ void scene_draw_showroom(const CarStyle* st, int team, float t) {
 	sm = m4mul(&rt, &sm); sm = m4mul(&sm, &ss);
 	gfx_draw(&s_shadow, &sm, 0x000000, 0.5f, 0);
 	gfx_blend(0);
+}
+
+// Nur fuer Werkzeuge (Icon-Erzeugung): Auto mit Ball ohne Hintergrund
+void scene_draw_icon(const CarStyle* st, int team) {
+	V3 eye = v3(1.2f, 1.6f, 5.0f), tgt = v3(0.45f, 0.55f, 0);
+	M4 view = m4lookAt(eye, tgt, v3(0, 1, 0));
+	gfx_begin3d(&view, 40, v3norm(v3(0.5f, 1.0f, 0.8f)));
+	M4 car = m4rotY(-0.55f);
+	M4 tilt = m4rotZ(0.18f);
+	car = m4mul(&car, &tilt);
+	drawCarModel(st, team, &car, 0.3f, 1.0f, 0.4f);
+	M4 b = m4translate(1.55f, 1.55f, -0.6f), sc = m4scale(0.55f, 0.55f, 0.55f), r = m4rotZ(0.5f);
+	b = m4mul(&b, &sc); b = m4mul(&b, &r);
+	gfx_draw(&s_ball, &b, 0xFFFFFF, 1, 1);
 }

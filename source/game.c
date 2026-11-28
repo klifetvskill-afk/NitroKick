@@ -4,19 +4,19 @@
 
 const MapDef g_maps[NUM_MAPS] = {
 	{ "Stadion", "Klassische Arena bei Tag",
-	  35, 23, 7.5f, 5.0f, 7, 22, 17, 1.0f,
+	  35, 23, 9.5f, 5.0f, 5, 22, 17, 1.0f,
 	  0x6FBEF0, 0xD6EEFF, 0x3E9B4A, 0x358A41, 0x3A5578, 0x6F93C4, 0xE8EEF7, 0xF4F8FF, 0 },
 	{ "Neon-City", "Kleine Arena, schnelle Tore",
-	  30, 21, 7.5f, 5.0f, 7, 22, 17, 1.0f,
+	  30, 21, 9.0f, 5.0f, 5, 22, 17, 1.0f,
 	  0x120A2E, 0x4A1868, 0x1A1530, 0x231B40, 0x150F28, 0xFF2E9A, 0x29E6FF, 0x29E6FF, 1 },
 	{ "Wuestenarena", "Riesig und weit",
-	  39, 23, 8.0f, 5.0f, 7, 22, 17, 1.0f,
+	  39, 23, 10.0f, 5.0f, 5, 22, 17, 1.0f,
 	  0xF0A060, 0xFFE2A8, 0xD9B26F, 0xCBA25E, 0x8A5A33, 0xC47A3C, 0xFFF0D0, 0xFFF6E0, 2 },
 	{ "Eispalast", "Spiegelglatter Boden",
-	  35, 23, 7.5f, 5.0f, 7, 22, 17, 0.3f,
+	  35, 23, 9.5f, 5.0f, 5, 22, 17, 0.3f,
 	  0x9FD8FF, 0xF2FBFF, 0xD2EEFC, 0xBCE2F6, 0x4F82AD, 0x9FD3F5, 0xFFFFFF, 0x3A7BD5, 3 },
 	{ "Orbit", "Geringe Schwerkraft im All",
-	  35, 25, 8.0f, 5.0f, 8, 12, 8.5f, 1.0f,
+	  35, 25, 10.0f, 5.0f, 5, 12, 8.5f, 1.0f,
 	  0x04050C, 0x161A40, 0x3A3F55, 0x31354A, 0x1C2033, 0x7A5CFF, 0xB9A8FF, 0xB9A8FF, 4 },
 };
 
@@ -61,9 +61,11 @@ void game_build_arena(const MapDef* m, Seg* segs, int* nsegs) {
 	float W = m->W, H = m->H, GH = m->GH, GD = m->GD, R = m->R;
 	*nsegs = 0;
 	const float RB = ARENA_RB, RR = GOAL_RR;
-	const float G0 = RB, G1 = RB + GH; // Torunter- und -oberkante (Tor sitzt seitlich in der Wand)
+	const float G0 = goal_y0(m), G1 = goal_y1(m); // Tor mittig in der Wand, Kanten 90 Grad
+	(void)GH;
 	addSeg(segs, nsegs, v2(-W + RB, 0), v2(W - RB, 0));                  // Boden
 	addArc(segs, nsegs, v2(W - RB, RB), RB, -PI / 2, 0, 8);              // Ecke unten rechts (Rampe)
+	addSeg(segs, nsegs, v2(W, RB), v2(W, G0));                           // Wand unter dem Tor rechts
 	addSeg(segs, nsegs, v2(W, G0), v2(W + GD - RR, G0));                 // Torboden rechts
 	addArc(segs, nsegs, v2(W + GD - RR, G0 + RR), RR, -PI / 2, 0, 3);
 	addSeg(segs, nsegs, v2(W + GD, G0 + RR), v2(W + GD, G1 - RR));       // Rueckwand Tor rechts
@@ -79,6 +81,7 @@ void game_build_arena(const MapDef* m, Seg* segs, int* nsegs) {
 	addSeg(segs, nsegs, v2(-W - GD, G1 - RR), v2(-W - GD, G0 + RR));     // Rueckwand Tor links
 	addArc(segs, nsegs, v2(-W - GD + RR, G0 + RR), RR, PI, PI * 1.5f, 3);
 	addSeg(segs, nsegs, v2(-W - GD + RR, G0), v2(-W, G0));               // Torboden links
+	addSeg(segs, nsegs, v2(-W, G0), v2(-W, RB));                         // Wand unter dem Tor links
 	addArc(segs, nsegs, v2(-W + RB, RB), RB, PI, PI * 1.5f, 8);          // Ecke unten links (Rampe)
 	// An konvexen Ecken duerfen Kontaktpunkte etwas ueber das Segment hinausragen,
 	// an einspringenden Ecken (Torlatte) nicht.
@@ -155,6 +158,7 @@ void game_init(Game* g, const MatchSetup* s) {
 		c->skill = skillByDiff[s->difficulty % 3];
 		if (c->team == (s->playerTeam & 1) && !c->human) c->skill = 0.6f;   // Mitspieler-Bots: solide
 		c->style = c->human ? s->playerStyle : game_random_style(&g->rng);
+		c->goalFx = c->human ? s->playerGoalFx % NUM_GOALFX : (int)(game_rand(&g->rng) % NUM_GOALFX);
 		c->botRole = i / 2; // 0 = Angreifer
 	}
 	g->npads = 0; // Boost laedt sich am Boden auf
@@ -182,7 +186,7 @@ void game_kickoff(Game* g) {
 		c->driveSign = 0; c->turnAnim = 0; c->rollAnim = 0;
 		c->touchTimer = 0; c->boosting = 0;
 		c->botRole = k;
-		c->botThink = 0.05f + game_randf(&g->rng) * (0.45f - 0.3f * c->skill); // Reaktionszeit beim Anstoss
+		c->botThink = 0.02f + game_randf(&g->rng) * (0.10f - 0.06f * c->skill); // Reaktionszeit beim Anstoss (fair: fast gleichzeitig)
 	}
 	g->ball.pos = v2(0, BALL_R + 0.01f);
 	g->ball.vel = v2(0, 0);
@@ -336,7 +340,7 @@ static void carGroundCheck(Game* g, Car* c, float dt) {
 
 
 // ---------------------------------------------------------------- Spezialschuesse
-static void setCallout(Game* g, int shot) { g->callout = shot; g->calloutTimer = 1.4f; g->events |= EV_SPECIAL; }
+static void setCallout(Game* g, int shot) { g->callout = shot; g->events |= EV_BIGHIT; } // Ansage erst beim Tor
 
 static void shotBurst(Game* g, V2 at, unsigned col) {
 	for (int i = 0; i < 26; i++) {
@@ -394,6 +398,13 @@ static void carControl(Game* g, Car* c, float dt) {
 			c->grounded = 0; c->noGround = 0.12f;
 			c->jumps = 1; c->jumpTimer = 0;
 			g->events |= EV_JUMP; g->eventPos = c->pos;
+			// Staubwolke an den Raedern
+			for (int k = 0; k < 12; k++) {
+				V2 wp = v2mad(v2mad(c->pos, u, -CAR_HH), f, (game_randf(&g->rng) - 0.5f) * 2 * CAR_HL);
+				V2 tv = v2scale(v2perp(u), (game_randf(&g->rng) - 0.5f) * 8);
+				spawnParticle(g, v3(wp.x, wp.y, (game_randf(&g->rng) - 0.5f) * 1.4f), v3(tv.x + u.x * 1.5f, tv.y + u.y * 1.5f, (game_randf(&g->rng) - 0.5f) * 4),
+				              0.35f, 0.16f, 0xE6ECF5);
+			}
 		} else if ((c->jumps == 1 && (c->jumpTimer < 1.5f || c->flipReset)) || (c->jumps == 0 && c->airTime < 1.5f)) {
 			c->jumps = 2;
 			c->flipReset = 0;
@@ -404,9 +415,16 @@ static void carControl(Game* g, Car* c, float dt) {
 				c->dodgeTimer = 0.55f;
 				c->angVel = (dir.x > 0 ? -1.0f : 1.0f) * 2 * PI / 0.55f;
 				g->events |= EV_DODGE; g->eventPos = c->pos;
+				for (int k = 0; k < 10; k++) // Wirbel beim Flip
+					spawnParticle(g, v3(c->pos.x, c->pos.y, (game_randf(&g->rng) - 0.5f) * 1.2f),
+					              v3(-dir.x * (4 + game_randf(&g->rng) * 4), -dir.y * 3 + (game_randf(&g->rng) - 0.5f) * 4, (game_randf(&g->rng) - 0.5f) * 3), 0.35f, 0.15f, 0xFFFFFF);
 			} else {
 				c->vel = v2mad(c->vel, u, 7.5f);
 				g->events |= EV_JUMP; g->eventPos = c->pos;
+				for (int k = 0; k < 14; k++) { // Ring beim Doppelsprung
+					float a = k * 2 * PI / 14;
+					spawnParticle(g, v3(c->pos.x - u.x * CAR_HH, c->pos.y - u.y * CAR_HH, 0), v3(cosf(a) * 5, -2, sinf(a) * 5), 0.3f, 0.14f, 0x9FEFFF);
+				}
 			}
 		} else if (!c->grounded && c->touching && c->touchTimer > 0.15f) {
 			// Auf dem Dach gelandet -> aufrichten
@@ -417,9 +435,31 @@ static void carControl(Game* g, Car* c, float dt) {
 			c->rollAnim = 1;
 		}
 	}
-	if (in->rollPressed && !c->grounded) {
-		c->face = -c->face;
-		c->rollAnim = 1;
+	// L/R: kurz antippen = 180-Grad-Wende, gedrueckt halten = Air Roll in die jeweilige Richtung
+	{
+		int lr = in->lHeld ? 1 : (in->rHeld ? -1 : 0);
+		if (lr) {
+			if (c->lrDir != lr) { c->lrDir = lr; c->lrTime = 0; }
+			c->lrTime += dt;
+			if (c->lrTime > 0.14f && !c->grounded) {
+				c->rollAngle += lr * (2 * PI / 0.8f) * dt;
+				if (c->rollAngle > PI / 2) { c->face = -c->face; c->rollAngle -= PI; }
+				if (c->rollAngle < -PI / 2) { c->face = -c->face; c->rollAngle += PI; }
+			}
+		} else {
+			if (c->lrDir && c->lrTime <= 0.14f) {
+				// 180-Grad-Wende
+				float vf = v2dot(c->vel, f);
+				c->face = -c->face;
+				c->ang = wrapAngle(c->ang + PI);
+				c->turnAnim = 1;
+				if (c->grounded) { c->vel = v2mad(c->vel, f, -vf * 1.45f); c->driveSign = 0; }
+				f = car_forward(c); u = car_up(c);
+			}
+			c->lrDir = 0; c->lrTime = 0;
+			c->rollAngle *= 1 - clampf(dt * 12, 0, 1);
+		}
+		if (c->grounded) c->rollAngle = 0;
 	}
 
 	// automatisches Aufrichten, wenn man festliegt
@@ -439,7 +479,7 @@ static void carControl(Game* g, Car* c, float dt) {
 	c->boosting = 0;
 	if (in->boost && c->boost > 0) {
 		c->boosting = 1;
-		c->vel = v2mad(c->vel, f, 30.0f * dt);
+		c->vel = v2mad(c->vel, f, (c->grounded ? 30.0f : 40.0f) * dt); // in der Luft kraeftiger (wie Sideswipe)
 		c->boost -= 33.0f * dt;
 		if (c->boost < 0) c->boost = 0;
 	}
@@ -460,18 +500,16 @@ static void carControl(Game* g, Car* c, float dt) {
 
 		float fwdSpeed = v2dot(c->vel, f);
 		if (c->driveSign < 0) {
-			if (fwdSpeed > 2.5f) c->vel = v2mad(c->vel, f, -38.0f * grip * dt);
-			else {
-				// wenden
-				c->face = -c->face;
-				c->ang = wrapAngle(c->ang + PI);
-				c->driveSign = 1;
-				c->turnAnim = 1;
-				c->vel = v2mad(c->vel, f, -fwdSpeed); // Restgeschwindigkeit entlang f aufheben
-			}
+			// sofort in Stick-Richtung wenden (ohne Abbremsen)
+			c->face = -c->face;
+			c->ang = wrapAngle(c->ang + PI);
+			c->driveSign = 1;
+			c->turnAnim = 1;
+			float keep = fabsf(fwdSpeed) * (grip < 0.5f ? 0.2f : 0.45f); // auf Eis weniger Grip
+			c->vel = v2mad(c->vel, f, -fwdSpeed - keep);
 		} else if (c->driveSign > 0) {
-			float maxDrive = 14.0f;
-			if (fwdSpeed < maxDrive) c->vel = v2mad(c->vel, f, (fwdSpeed < 0 ? 40.0f : 24.0f) * (0.4f + 0.6f * grip) * dt);
+			float maxDrive = 15.0f;
+			if (fwdSpeed < maxDrive) c->vel = v2mad(c->vel, f, (fwdSpeed < 0 ? 50.0f : 32.0f) * (0.4f + 0.6f * grip) * dt);
 		} else {
 			float vn = v2dot(c->vel, c->groundN);
 			V2 vt = v2mad(c->vel, c->groundN, -vn);
@@ -560,7 +598,7 @@ static void carBall(Game* g, int ci) {
 		float carN = fmaxf(0, v2dot(vp, n));
 		// Kritischer Schuss: Flip trifft ganz am Anfang mit der Front
 		int crit = c->dodgeTimer > 0.40f && lx > CAR_HL * 0.5f;
-		float extra = 1.5f + carN * 0.3f + (c->dodgeTimer > 0 ? 10.0f : 0.0f);
+		float extra = 1.0f + carN * 0.15f + (c->dodgeTimer > 0 ? 9.0f : 0.0f);
 		if (crit) extra = extra * 1.45f + 6;
 		b->vel = v2mad(b->vel, n, extra);
 		c->vel = v2mad(c->vel, n, vn * 0.12f);
@@ -584,7 +622,8 @@ static void carBall(Game* g, int ci) {
 				if (t < 0 || t > sg->len) continue;
 				float dist = v2dot(ap, sg->n);
 				if (dist > BALL_R + 0.35f || dist < 0) continue;
-				if (v2dot(n, sg->n) > -0.45f) continue;      // Auto drueckt den Ball in die Wand
+				if (v2dot(n, sg->n) > -0.7f) continue;       // Auto drueckt den Ball in die Wand
+				if (-v2dot(c->vel, sg->n) < 7.0f) continue;  // ... und faehrt wirklich schnell hinein
 				V2 tan = v2mad(c->vel, sg->n, -v2dot(c->vel, sg->n));
 				if (v2len(tan) < 2) tan = v2scale(sg->d, signf(v2dot(c->vel, sg->d)));
 				tan = v2norm(tan);
@@ -780,7 +819,16 @@ static void physicsStep(Game* g, float dt) {
 			b->vel = v2scale(b->vel, 1 - 0.03f * dt);
 			b->pos = v2mad(b->pos, b->vel, dt);
 			ballWorld(g, b);
-			for (int i = 0; i < g->ncars; i++) carBall(g, i);
+			// Treffer aller Autos auf Basis derselben Ballgeschwindigkeit berechnen und dann
+			// gemeinsam anwenden -> gleichzeitige Beruehrungen (z.B. Anstoss) sind fair/symmetrisch
+			V2 v0 = b->vel, dsum = v2(0, 0);
+			for (int i = 0; i < g->ncars; i++) {
+				b->vel = v0;
+				carBall(g, i);
+				dsum = v2add(dsum, v2sub(b->vel, v0));
+			}
+			b->vel = v2add(v0, dsum);
+			{ float bs = v2len(b->vel); if (bs > 56) b->vel = v2scale(b->vel, 56 / bs); }
 			ballWorld(g, b); // Ball nie von Autos in die Wand druecken lassen
 			if (b->pos.y < BALL_R + 0.05f && fabsf(b->vel.y) < 1.0f) b->vel.x *= 1 - 0.25f * dt; // Rollreibung
 			b->rot -= b->vel.x * dt / BALL_R;
@@ -797,7 +845,30 @@ static void scoreGoal(Game* g, int team) {
 	int lt = g->ball.lastTouch;
 	if (lt >= 0 && g->cars[lt].team == team) g->cars[lt].goals++;
 	unsigned c1 = team == 0 ? 0x3C8CFF : 0xFF8A1E;
-	explode(g, g->ball.pos, c1, 0xFFFFFF, 70, 14);
+	g->goalShot = g->ball.shot;
+	int fx = (lt >= 0 && g->cars[lt].team == team) ? g->cars[lt].goalFx : 0;
+	V2 p = g->ball.pos;
+	static const unsigned bright[6] = { 0xFF4FD8, 0xFFE94A, 0x7CFF5A, 0x3CC8FF, 0xFF6A3C, 0xFFFFFF };
+	switch (fx % NUM_GOALFX) {
+	case 0: explode(g, p, c1, 0xFFFFFF, 70, 14); break;                       // Klassisch
+	case 1: for (int i = 0; i < 80; i++)                                     // Fontaene
+		spawnParticle(g, v3(p.x, p.y, (game_randf(&g->rng) - 0.5f) * 2), v3((game_randf(&g->rng) - 0.5f) * 7, 12 + game_randf(&g->rng) * 14, (game_randf(&g->rng) - 0.5f) * 7),
+		              1.0f + game_randf(&g->rng) * 0.8f, 0.3f, (i % 3) ? c1 : 0xFFFFFF);
+		break;
+	case 2: for (int i = 0; i < 60; i++) {                                   // Schockwelle
+		float a = i * 2 * PI / 60;
+		spawnParticle(g, v3(p.x, p.y, 0), v3(cosf(a) * 20, sinf(a) * 20, 0), 0.7f, 0.35f, (i & 1) ? c1 : 0xFFFFFF);
+		spawnParticle(g, v3(p.x, p.y, 0), v3(cosf(a) * 10, sinf(a) * 10, 0), 0.6f, 0.25f, c1);
+	} break;
+	case 3: for (int b = 0; b < 5; b++) {                                    // Feuerwerk
+		V2 at = v2(p.x + (game_randf(&g->rng) - 0.5f) * 6, p.y + 2 + game_randf(&g->rng) * 6);
+		explode(g, at, bright[game_rand(&g->rng) % 6], bright[game_rand(&g->rng) % 6], 22, 9);
+	} break;
+	case 4: for (int i = 0; i < 110; i++)                                    // Konfetti
+		spawnParticle(g, v3(p.x, p.y, (game_randf(&g->rng) - 0.5f) * 3), v3((game_randf(&g->rng) - 0.5f) * 16, 4 + game_randf(&g->rng) * 12, (game_randf(&g->rng) - 0.5f) * 10),
+		              1.6f + game_randf(&g->rng), 0.17f, bright[game_rand(&g->rng) % 6]);
+		break;
+	}
 	g->ball.hidden = 1;
 	g->state = ST_GOAL;
 	g->stateTimer = 3.0f;

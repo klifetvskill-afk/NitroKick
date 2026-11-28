@@ -20,7 +20,8 @@ void gfx3ds_exit(void);
 
 #define SAVE_DIR "sdmc:/3ds/NitroKick"
 #define SAVE_PATH SAVE_DIR "/save.bin"
-#define SAVE_MAGIC 0x4E4B5334u // "NKS4"
+#define SAVE_MAGIC 0x4E4B5335u // "NKS5"
+#define SAVE_MAGIC_V4 0x4E4B5334u
 #define SAVE_MAGIC_V3 0x4E4B5333u
 #define SAVE_MAGIC_OLD 0x4E4B5332u
 
@@ -28,6 +29,7 @@ void gfx3ds_exit(void);
 static const char* bodyNames[NUM_BODIES] = { "Falke", "Bulle", "Kaefer", "Pfeil", "Kasten" };
 static const char* bodyDesc[NUM_BODIES] = { "Flacher Sportwagen", "Robuster Pickup", "Runder Buggy", "Formelwagen", "Kantiger Kompaktwagen" };
 static const char* wheelNames[NUM_WHEELS] = { "Chrom", "Gold", "Schwarz", "Neon" };
+static const char* goalFxNames[NUM_GOALFX] = { "Klassisch", "Fontaene", "Schockwelle", "Feuerwerk", "Konfetti" };
 static const char* topperNames[NUM_TOPPERS] = { "Keiner", "Antenne", "Pylone", "Krone", "Heiligenschein" };
 static const char* diffNames[3] = { "Anfaenger", "Profi", "Champion" };
 static const int minuteOpts[3] = { 2, 3, 5 };
@@ -39,6 +41,7 @@ typedef struct {
 	u32 wins, losses, goals;
 	char name[24];      // Spielername (UTF-8)
 	u8 avatar, avatarColor, bannerPattern, bannerColor;
+	u8 goalFx[2], pad2[2]; // Torjubel pro Team
 } SaveData;
 
 typedef struct { // Speicherstand v1.0.7
@@ -90,6 +93,11 @@ static void saveLoad(void) {
 	size_t n = fread(&d, 1, sizeof(d), f);
 	fclose(f);
 	if (n == sizeof(d) && d.magic == SAVE_MAGIC) s_save = d;
+	else if (n == sizeof(d) - 4 && d.magic == SAVE_MAGIC_V4) { // v1.0.8 - v1.0.12: Torjubel neu
+		memcpy(&s_save, &d, sizeof(d) - 4);
+		s_save.goalFx[0] = s_save.goalFx[1] = 0;
+		s_save.magic = SAVE_MAGIC;
+	}
 	else if (n >= sizeof(SaveDataV3) && d.magic == SAVE_MAGIC_V3) {
 		memcpy(&s_save, &d, sizeof(SaveDataV3)); // Profil bleibt auf Standardwerten
 		s_save.magic = SAVE_MAGIC;
@@ -110,6 +118,7 @@ static void saveLoad(void) {
 	s_save.previewTeam &= 1; s_save.playerTeam &= 1;
 	s_save.name[sizeof(s_save.name) - 1] = 0;
 	if (!s_save.name[0]) strcpy(s_save.name, "Spieler");
+	s_save.goalFx[0] %= NUM_GOALFX; s_save.goalFx[1] %= NUM_GOALFX;
 	s_save.avatar %= NUM_AVATARS; s_save.avatarColor %= NUM_ACCENTS;
 	s_save.bannerPattern %= NUM_BANNERS; s_save.bannerColor %= NUM_BANNER_COLORS;
 	s_save.map %= NUM_MAPS; if (s_save.teamSize < 1 || s_save.teamSize > 3) s_save.teamSize = 1;
@@ -303,7 +312,7 @@ static void demoInit(void) {
 }
 
 static void matchStart(void) {
-	MatchSetup s = { s_save.map, s_save.teamSize, s_save.difficulty, minuteOpts[s_save.minutesIdx], s_save.style[s_save.playerTeam], s_save.playerTeam };
+	MatchSetup s = { s_save.map, s_save.teamSize, s_save.difficulty, minuteOpts[s_save.minutesIdx], s_save.style[s_save.playerTeam], s_save.playerTeam, s_save.goalFx[s_save.playerTeam] };
 	game_init(&s_game, &s);
 	scene_set_map(s_save.map);
 	scene_camera_reset(&s_cam, &s_game);
@@ -324,7 +333,6 @@ static void handleEvents(const Game* g, int loud) {
 	if (e & EV_GO) audio_play(SFX_GO, 0.9f);
 	if (e & EV_PAD) audio_play(SFX_PAD, 0.5f);
 	if (e & EV_END) audio_play(SFX_END, 1.0f);
-	if (e & EV_SPECIAL) { audio_play(SFX_BIGHIT, 1.0f); audio_play(SFX_GO, 0.8f); }
 }
 
 // ---------------------------------------------------------------- Steuerung im Spiel
@@ -344,6 +352,9 @@ static void readPlayerInput(Car* c, u32 kDown, u32 kHeld) {
 	c->in.jumpPressed = (kDown & KEY_A) ? 1 : 0;
 	c->in.boost = (kHeld & KEY_B) ? 1 : 0;
 	c->in.rollPressed = 0;
+	// L/R: antippen = 180-Grad-Wende, halten = Air Roll
+	c->in.lHeld = (kHeld & (KEY_L | KEY_ZL)) ? 1 : 0;
+	c->in.rHeld = (kHeld & (KEY_R | KEY_ZR)) ? 1 : 0;
 }
 
 // ---------------------------------------------------------------- Oberer Bildschirm: HUD
@@ -377,19 +388,15 @@ static void drawTopHud(const Game* g) {
 		float k = 3.0f - g->stateTimer;
 		float sc = k < 0.25f ? 1.0f + (0.25f - k) * 4 : 1.0f;
 		textShadow(200, 70, 2.2f * sc, c, C2D_AlignCenter, "TOR!");
+		if (g->goalShot > 0) {
+			static const char* names[5] = { "", "PURPLE SHOT TOR!", "GOLD SHOT TOR!", "KRITISCHES TOR!", "PINCH TOR!" };
+			static const unsigned cols[5] = { 0, 0xC77DFF, 0xFFC93C, 0xFF6A4A, 0x7FF4FF };
+			textShadow(200, 165, 0.95f * sc, hexc(cols[g->goalShot % 5], 255), C2D_AlignCenter, names[g->goalShot % 5]);
+		}
 		const Car* sc_ = g->ball.lastTouch >= 0 ? &g->cars[g->ball.lastTouch] : NULL;
 		if (sc_ && sc_->team == g->lastGoalTeam)
 			text(200, 140, 0.6f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%s", sc_->human ? "Tor von dir!" : (sc_->team == 0 ? "Tor fuer Blau" : "Tor fuer Orange"));
 		else text(200, 140, 0.6f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "Eigentor!");
-	}
-	// Spezialschuss-Einblendung
-	if (g->calloutTimer > 0 && g->callout > 0 && g->state == ST_PLAY) {
-		static const char* names[5] = { "", "PURPLE SHOT!", "GOLD SHOT!", "KRITISCH!", "PINCH!" };
-		static const unsigned cols[5] = { 0, 0xC77DFF, 0xFFC93C, 0xFF6A4A, 0x7FF4FF };
-		float k = 1.4f - g->calloutTimer;
-		float sc = k < 0.15f ? 1.3f - k * 2 : 1.0f;
-		u32 col = hexc(cols[g->callout % 5], (u8)(255 * clampf(g->calloutTimer * 2, 0, 1)));
-		textShadow(200, 52, 1.1f * sc, col, C2D_AlignCenter, names[g->callout % 5]);
 	}
 	// Boost-Anzeige unten rechts
 	const Car* me = &g->cars[0];
@@ -411,7 +418,7 @@ static void drawMinimap(const Game* g, float x, float y, float w, float h) {
 	rect(x, y, w, h, RGBA(10, 14, 28, 230));
 	frame(x, y, w, h, 1, RGBA(80, 100, 150, 255));
 	float sx = w / (2 * W), sy = h / H;
-	float gw = g->map.GD * sx, gh = g->map.GH * sy, gy = y + h - (ARENA_RB + g->map.GH) * sy;
+	float gw = g->map.GD * sx, gh = g->map.GH * sy, gy = y + h - goal_y1(&g->map) * sy;
 	rect(x, gy, gw, gh, hexc(0x2F7BFF, 120));
 	rect(x + w - gw, gy, gw, gh, hexc(0xFF8A1E, 120));
 	for (int i = 0; i < g->npads; i++) {
@@ -449,7 +456,7 @@ static void drawMatchBottom(const Game* g) {
 	rect(10, 174, 300, 22, RGBA(10, 14, 28, 220));
 	rect(12, 176, 296 * me->boost / 100.0f, 18, me->boost > 99 ? RGBA(255, 210, 63, 255) : RGBA(255, 140, 30, 255));
 	text(160, 177, 0.5f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "BOOST %d", (int)me->boost);
-	text(10, 206, 0.42f, RGBA(150, 170, 210, 255), 0, "Stick Fahren  A Sprung/Flip  B Boost");
+	text(10, 206, 0.42f, RGBA(150, 170, 210, 255), 0, "Stick Fahren A Sprung B Boost L/R Wende/Roll");
 	if (button(240, 204, 70, 30, "Pause", 0, 0)) { s_app = APP_PAUSE; s_sel = 0; audio_play(SFX_CLICK, 0.6f); }
 }
 
@@ -457,25 +464,28 @@ static void drawMatchBottom(const Game* g) {
 typedef struct { const char* label; char value[48]; unsigned swatch; } Row;
 
 // Zeichnet eine Einstellungszeile mit < > ; gibt -1/+1 bei Tippen zurueck
+static float s_rowH = 28; // Zeilenhoehe der Einstellungszeilen
 static int optionRow(float y, const Row* r, int selected) {
+	float h = s_rowH, ts = h < 26 ? 0.46f : 0.52f, ty = y + (h - 30 * ts) * 0.5f;
 	u32 bg = selected ? RGBA(41, 90, 160, 240) : RGBA(24, 30, 52, 230);
-	rect(8, y, 304, 28, bg);
-	if (selected) frame(8, y, 304, 28, 2, RGBA(41, 230, 255, 255));
-	text(16, y + 5, 0.52f, RGBA(200, 215, 245, 255), 0, "%s", r->label);
-	rect(130, y + 3, 24, 22, RGBA(10, 14, 28, 200));
-	rect(286, y + 3, 24, 22, RGBA(10, 14, 28, 200));
-	text(142, y + 3, 0.6f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "<");
-	text(298, y + 3, 0.6f, RGBA(255, 255, 255, 255), C2D_AlignCenter, ">");
+	rect(8, y, 304, h, bg);
+	if (selected) frame(8, y, 304, h, 2, RGBA(41, 230, 255, 255));
+	text(16, ty, ts, RGBA(200, 215, 245, 255), 0, "%s", r->label);
+	rect(130, y + 2, 24, h - 4, RGBA(10, 14, 28, 200));
+	rect(286, y + 2, 24, h - 4, RGBA(10, 14, 28, 200));
+	text(142, ty - 1, ts + 0.08f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "<");
+	text(298, ty - 1, ts + 0.08f, RGBA(255, 255, 255, 255), C2D_AlignCenter, ">");
 	float cx = 220;
 	if (r->swatch != 0xFFFFFFFFu) {
-		rect(162, y + 6, 16, 16, hexc(r->swatch, 255));
-		frame(162, y + 6, 16, 16, 1, RGBA(255, 255, 255, 255));
+		float sw = h - 10;
+		rect(162, y + 5, sw, sw, hexc(r->swatch, 255));
+		frame(162, y + 5, sw, sw, 1, RGBA(255, 255, 255, 255));
 		cx = 230;
 	}
-	text(cx, y + 5, 0.52f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%s", r->value);
-	if (touched(126, y, 32, 28)) return -1;
-	if (touched(282, y, 32, 28)) return 1;
-	if (touched(8, y, 304, 28)) return 2;
+	text(cx, ty, ts, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%s", r->value);
+	if (touched(126, y, 32, h)) return -1;
+	if (touched(282, y, 32, h)) return 1;
+	if (touched(8, y, 304, h)) return 2;
 	return 0;
 }
 
@@ -601,7 +611,8 @@ static void doGarage(u32 kDown) {
 	header("Garage");
 	CarStyle* st = &s_save.style[s_save.previewTeam];
 	unsigned paintCol = s_save.previewTeam ? g_paintOrange[st->paint] : g_paintBlue[st->paint];
-	Row rows[7];
+	Row rows[8];
+	rows[7].label = "Torjubel"; snprintf(rows[7].value, 48, "%s", goalFxNames[s_save.goalFx[s_save.previewTeam] % NUM_GOALFX]); rows[7].swatch = 0xFFFFFFFFu;
 	rows[6].label = "Team-Kombi"; snprintf(rows[6].value, 48, "%s", s_save.previewTeam ? "Orange" : "Blau"); rows[6].swatch = s_save.previewTeam ? 0xFF8A1E : 0x2F7BFF;
 	rows[0].label = "Karosserie"; snprintf(rows[0].value, 48, "%s", bodyNames[st->body]); rows[0].swatch = 0xFFFFFFFFu;
 	rows[1].label = "Lack"; snprintf(rows[1].value, 48, "Ton %d", st->paint + 1); rows[1].swatch = paintCol;
@@ -609,14 +620,15 @@ static void doGarage(u32 kDown) {
 	rows[3].label = "Felgen"; snprintf(rows[3].value, 48, "%s", wheelNames[st->wheel]); rows[3].swatch = g_rimColors[st->wheel];
 	rows[4].label = "Aufsatz"; snprintf(rows[4].value, 48, "%s", topperNames[st->topper]); rows[4].swatch = 0xFFFFFFFFu;
 	rows[5].label = "Boost"; snprintf(rows[5].value, 48, "Farbe %d", st->trail + 1); rows[5].swatch = g_trailColors[st->trail];
-	if (kDown & KEY_DOWN) { s_sel = wrapi(s_sel + 1, 7); audio_play(SFX_CLICK, 0.5f); }
-	if (kDown & KEY_UP) { s_sel = wrapi(s_sel - 1, 7); audio_play(SFX_CLICK, 0.5f); }
+	if (kDown & KEY_DOWN) { s_sel = wrapi(s_sel + 1, 8); audio_play(SFX_CLICK, 0.5f); }
+	if (kDown & KEY_UP) { s_sel = wrapi(s_sel - 1, 8); audio_play(SFX_CLICK, 0.5f); }
 	int change = 0, row = s_sel;
 	if (kDown & KEY_LEFT) change = -1;
 	if (kDown & KEY_RIGHT) change = 1;
-	for (int i = 0; i < 7; i++) {
-		int r = optionRow(36 + i * 25.5f, &rows[i], s_sel == i);
-		if (i == 5) rect(8, 36 + 6 * 25.5f - 1, 304, 1, RGBA(41, 230, 255, 120));
+	s_rowH = 21;
+	for (int i = 0; i < 8; i++) {
+		int r = optionRow(36 + i * 22.0f, &rows[i], s_sel == i);
+		if (i == 5) rect(8, 36 + 6 * 22.0f - 1, 304, 1, RGBA(41, 230, 255, 120));
 		if (r == -1 || r == 1) { s_sel = i; row = i; change = r; }
 		else if (r == 2) s_sel = i;
 	}
@@ -630,9 +642,11 @@ static void doGarage(u32 kDown) {
 		case 4: st->topper = wrapi(st->topper + change, NUM_TOPPERS); break;
 		case 5: st->trail = wrapi(st->trail + change, NUM_TRAILS); break;
 		case 6: s_save.previewTeam = !s_save.previewTeam; break;
+		case 7: s_save.goalFx[s_save.previewTeam] = wrapi(s_save.goalFx[s_save.previewTeam] + change, NUM_GOALFX); break;
 		}
 	}
-	int back = button(110, 212, 100, 26, "Fertig", 0, 0);
+	s_rowH = 28;
+	int back = button(110, 213, 100, 25, "Fertig", 0, 0);
 	if (kDown & (KEY_B | KEY_START)) back = 1;
 	if (back) { audio_play(SFX_CLICK, 0.6f); saveWrite(); demoInit(); s_app = APP_TITLE; s_sel = 1; }
 }
@@ -643,7 +657,7 @@ static void doHelp(u32 kDown) {
 	static const char* lines[] = {
 		"Stick: Fahren / Luft: Nase zeigt zum Stick",
 		"A: Springen, nochmal = Doppelsprung/Flip",
-		"B: Boost (laedt am Boden auf)   START: Pause",
+		"B: Boost   L/R tippen: Wende  halten: Air Roll",
 		"PURPLE SHOT: springen, waehrend der",
 		"   Unterboden den Ball beruehrt",
 		"GOLD SHOT: springen, waehrend das Heck",

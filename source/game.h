@@ -5,16 +5,17 @@
 #define MAX_CARS 6
 #define MAX_SEGS 64
 #define MAX_PADS 8
-#define MAX_PARTICLES 160
+#define MAX_PARTICLES 220
 
 #define CAR_HL 1.2f   // halbe Laenge der Hitbox
 #define CAR_HH 0.45f  // halbe Hoehe der Hitbox
 #define BALL_R 1.5f
 #define ARENA_Z 7.0f  // halbe Tiefe der Arena (nur Optik)
-#define ARENA_RB 3.5f // Radius der unteren Arena-Ecken; Torunterkante liegt auf dieser Hoehe
+#define ARENA_RB 3.5f // Radius der unteren Arena-Ecken
 #define GOAL_RR 1.0f  // Rundung hinten im Tor
 
 enum { NUM_MAPS = 5 };
+enum { NUM_GOALFX = 5 };
 enum { NUM_BODIES = 5, NUM_PAINTS = 6, NUM_ACCENTS = 12, NUM_WHEELS = 4, NUM_TOPPERS = 5, NUM_TRAILS = 8 };
 
 typedef struct {
@@ -30,6 +31,9 @@ typedef struct {
 } MapDef;
 
 extern const MapDef g_maps[NUM_MAPS];
+// Tor sitzt mittig in der Seitenwand
+static inline float goal_y0(const MapDef* m) { return (m->H - m->GH) * 0.5f; }
+static inline float goal_y1(const MapDef* m) { return (m->H + m->GH) * 0.5f; }
 
 typedef struct {
 	unsigned char body, paint, accent, wheel, topper, trail;
@@ -39,7 +43,8 @@ typedef struct {
 	float sx, sy;      // Stick -1..1
 	int jumpPressed;   // Flanke
 	int boost;         // gehalten
-	int rollPressed;   // Flanke
+	int rollPressed;   // (nicht mehr benutzt)
+	int lHeld, rHeld;  // L/R: antippen = 180-Grad-Wende, halten = Air Roll
 } Input;
 
 typedef struct {
@@ -56,6 +61,10 @@ typedef struct {
 	int flipReset;     // Flip durch Radkontakt mit dem Ball zurueckbekommen
 	int contactZone;   // 1 = Unterseite, 2 = Heck, 3 = Front (fuer Purple/Gold Shots)
 	float contactTimer;
+	float rollAngle;   // Air-Roll-Winkel (zusaetzlich zur Seite 'face')
+	float lrTime;
+	int lrDir;
+	int goalFx;        // Torjubel-Stil
 	float airTime;
 	float noGround;
 	float dodgeTimer;
@@ -108,6 +117,7 @@ typedef struct {
 	int minutes;      // Spielzeit
 	CarStyle playerStyle;
 	int playerTeam;   // 0 = Blau, 1 = Orange
+	int playerGoalFx; // Torjubel des Spielers
 } MatchSetup;
 
 typedef struct {
@@ -129,6 +139,7 @@ typedef struct {
 	V2 eventPos;
 	float hitStrength;
 	int callout;          // zuletzt ausgeloester Spezialschuss (SHOT_*)
+	int goalShot;         // Spezialschuss, mit dem das letzte Tor fiel
 	float calloutTimer;
 	float shake;
 	unsigned rng;
