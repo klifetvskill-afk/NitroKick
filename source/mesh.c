@@ -135,6 +135,20 @@ void mesh_sphere(Mesh* m, V3 c, float r, int sl, int st, unsigned c1, unsigned c
 			if (pattern == 1) col = ((i + j) & 1) ? c2 : c1;
 			else if (pattern == 2) col = (j == st / 2 || j == st / 2 - 1) ? c2 : c1;
 			else if (pattern == 3) col = ((i / 2 + j / 2) & 1) ? c2 : c1;
+			else if (pattern == 4) {
+				// Fussball: dunkle Flecken an den 12 Ecken eines Ikosaeders
+				static const float PHI = 1.618034f;
+				static const float ico[12][3] = { { 0, 1, PHI }, { 0, -1, PHI }, { 0, 1, -PHI }, { 0, -1, -PHI },
+					{ 1, PHI, 0 }, { -1, PHI, 0 }, { 1, -PHI, 0 }, { -1, -PHI, 0 },
+					{ PHI, 0, 1 }, { -PHI, 0, 1 }, { PHI, 0, -1 }, { -PHI, 0, -1 } };
+				float tm = 0.5f * (t0 + t1), am = 0.5f * (a0 + a1);
+				V3 dirc = v3(cosf(tm) * cosf(am), sinf(tm), cosf(tm) * sinf(am));
+				col = c1;
+				for (int q = 0; q < 12; q++) {
+					V3 iv = v3norm(v3(ico[q][0], ico[q][1], ico[q][2]));
+					if (v3dot(dirc, iv) > 0.93f) { col = c2; break; }
+				}
+			}
 			for (int k = 0; k < 4; k++) p[k] = v3(c.x + p[k].x * r, c.y + p[k].y * r, c.z + p[k].z * r);
 			// glatte Normalen fuer Kugeln
 			V3 n[4];

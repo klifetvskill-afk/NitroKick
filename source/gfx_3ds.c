@@ -7,7 +7,8 @@
 
 static DVLB_s* s_dvlb;
 static shaderProgram_s s_prog;
-static int uProj, uMV, uLight, uMat, uLP;
+static int uProj, uMV, uLight, uMat, uLP, uSky, uGnd, uUp, uFogC, uFogP;
+static float s_fogMax = 0;
 static C3D_AttrInfo s_attr;
 static M4 s_view;
 static int s_blend;
@@ -21,6 +22,11 @@ void gfx3ds_init(void) {
 	uLight = shaderInstanceGetUniformLocation(s_prog.vertexShader, "lightVec");
 	uMat = shaderInstanceGetUniformLocation(s_prog.vertexShader, "material");
 	uLP = shaderInstanceGetUniformLocation(s_prog.vertexShader, "lightParams");
+	uSky = shaderInstanceGetUniformLocation(s_prog.vertexShader, "skyAmb");
+	uGnd = shaderInstanceGetUniformLocation(s_prog.vertexShader, "gndAmb");
+	uUp = shaderInstanceGetUniformLocation(s_prog.vertexShader, "upVec");
+	uFogC = shaderInstanceGetUniformLocation(s_prog.vertexShader, "fogColor");
+	uFogP = shaderInstanceGetUniformLocation(s_prog.vertexShader, "fogParams");
 	AttrInfo_Init(&s_attr);
 	AttrInfo_AddLoader(&s_attr, 0, GPU_FLOAT, 3);
 	AttrInfo_AddLoader(&s_attr, 1, GPU_FLOAT, 3);
@@ -66,6 +72,9 @@ void gfx_begin3d(const M4* view, float fovy, V3 lightDir) {
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &proj);
 	V3 l = v3norm(m4dir(view, lightDir));
 	C3D_FVUnifSet(GPU_VERTEX_SHADER, uLight, l.x, l.y, l.z, 0);
+	V3 up = v3norm(m4dir(view, v3(0, 1, 0)));
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, uUp, up.x, up.y, up.z, 0);
+	gfx_set_env(0x9AA6BF, 0x5A5650, 0x000000, 1000, 0, 0); // Standard: kein Nebel
 
 	C3D_TexEnv* env = C3D_GetTexEnv(0);
 	C3D_TexEnvInit(env);
@@ -81,6 +90,14 @@ void gfx_begin3d(const M4* view, float fovy, V3 lightDir) {
 	s_blend = 0;
 }
 
+void gfx_set_env(unsigned sky, unsigned gnd, unsigned fog, float fogStart, float fogDensity, float fogMax) {
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, uSky, colR(sky), colG(sky), colB(sky), 0);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, uGnd, colR(gnd), colG(gnd), colB(gnd), 0);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, uFogC, colR(fog), colG(fog), colB(fog), 0);
+	C3D_FVUnifSet(GPU_VERTEX_SHADER, uFogP, -fogDensity, -fogStart * fogDensity, 0, 0);
+	s_fogMax = fogMax;
+}
+
 void gfx_blend(int on) {
 	s_blend = on;
 	C3D_DepthTest(true, GPU_GREATER, on ? GPU_WRITE_COLOR : GPU_WRITE_ALL);
@@ -93,8 +110,8 @@ void gfx_draw(const Mesh* m, const M4* model, unsigned tint, float alpha, int li
 	toC3D(&cm, &mv);
 	C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uMV, &cm);
 	C3D_FVUnifSet(GPU_VERTEX_SHADER, uMat, colR(tint), colG(tint), colB(tint), alpha);
-	if (lit) C3D_FVUnifSet(GPU_VERTEX_SHADER, uLP, 0.5f, 0.6f, 0, 0);
-	else C3D_FVUnifSet(GPU_VERTEX_SHADER, uLP, 1.0f, 0.0f, 0, 0);
+	if (lit == GFX_LIT) C3D_FVUnifSet(GPU_VERTEX_SHADER, uLP, 1.0f, 0.55f, s_fogMax, 0);
+	else C3D_FVUnifSet(GPU_VERTEX_SHADER, uLP, 0, 0, lit == GFX_NOFOG ? 0 : s_fogMax * 0.8f, 1.0f);
 	C3D_BufInfo* bi = C3D_GetBufInfo();
 	BufInfo_Init(bi);
 	BufInfo_Add(bi, m->gpu, sizeof(Vtx), 3, 0x210);

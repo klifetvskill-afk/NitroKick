@@ -11,6 +11,12 @@ static float s_z[SH][SW];
 static M4 s_view, s_proj;
 static V3 s_light;
 static int s_blend;
+static V3 s_up, s_sky = { 0.6f, 0.65f, 0.75f }, s_gnd = { 0.35f, 0.34f, 0.31f }, s_fogc;
+static float s_fa = 0, s_fb = 0, s_fmax = 0;
+void gfx_set_env(unsigned sky, unsigned gnd, unsigned fog, float st, float de, float mx) {
+	s_sky = v3(colR(sky), colG(sky), colB(sky)); s_gnd = v3(colR(gnd), colG(gnd), colB(gnd)); s_fogc = v3(colR(fog), colG(fog), colB(fog));
+	s_fa = -de; s_fb = -st * de; s_fmax = mx;
+}
 
 void gfx_upload(Mesh* m) { (void)m; }
 void gfx_release(Mesh* m) { (void)m; }
@@ -27,6 +33,8 @@ void gfx_begin3d(const M4* view, float fovy, V3 light) {
 	M4 p = { { f / a, 0, 0, 0, 0, f, 0, 0, 0, 0, (fa + n) / (n - fa), 2 * fa * n / (n - fa), 0, 0, -1, 0 } };
 	s_proj = p;
 	s_light = v3norm(m4dir(view, light));
+	s_up = v3norm(m4dir(view, v3(0, 1, 0)));
+	gfx_set_env(0x9AA6BF, 0x5A5650, 0, 1000, 0, 0);
 }
 void gfx_blend(int on) { s_blend = on; }
 
@@ -76,12 +84,16 @@ void gfx_draw(const Mesh* m, const M4* model, unsigned tint, float alpha, int li
 			sv[k].x = (cx / cw * 0.5f + 0.5f) * SW;
 			sv[k].y = (1 - (cy / cw * 0.5f + 0.5f)) * SH;
 			sv[k].z = cz / cw;
-			float l = 1;
-			if (lit) {
+			V3 L = v3(1, 1, 1);
+			float fmax = lit == GFX_LIT ? s_fmax : (lit == GFX_NOFOG ? 0 : s_fmax * 0.8f);
+			if (lit == GFX_LIT) {
 				V3 n = v3norm(m4dir(&mv, v3(v->nx, v->ny, v->nz)));
-				l = fminf(1, 0.5f + 0.6f * fmaxf(0, v3dot(n, s_light)));
+				float t = v3dot(n, s_up) * 0.5f + 0.5f, d = 0.55f * fmaxf(0, v3dot(n, s_light));
+				L = v3(fminf(1, s_gnd.x + (s_sky.x - s_gnd.x) * t + d), fminf(1, s_gnd.y + (s_sky.y - s_gnd.y) * t + d), fminf(1, s_gnd.z + (s_sky.z - s_gnd.z) * t + d));
 			}
-			sv[k].r = v->r * tr * l; sv[k].g = v->g * tg * l; sv[k].b = v->b * tb * l; sv[k].a = v->a * alpha;
+			float f = clampf(s_fa * p.z + s_fb, 0, fmax);
+			float r = v->r * tr * L.x, gg = v->g * tg * L.y, bb = v->b * tb * L.z;
+			sv[k].r = r + (s_fogc.x - r) * f; sv[k].g = gg + (s_fogc.y - gg) * f; sv[k].b = bb + (s_fogc.z - bb) * f; sv[k].a = v->a * alpha;
 		}
 		if (ok) raster(&sv[0], &sv[1], &sv[2]);
 	}

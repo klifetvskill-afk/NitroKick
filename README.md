@@ -62,6 +62,14 @@ make cia      # NitroKick.cia (braucht makerom, optional bannertool)
 GitHub Actions baut bei jedem Push automatisch `.3dsx` und `.cia`. Jeder Push auf `main` veröffentlicht automatisch ein neues Release.
 
 ### Tests am PC
+`pc/tests/` enthält Mechanik-Tests (Spezialschüsse, Landung, Wende/Air Roll, Flip-Reset, Eigentor-Analyse der Bots):
+```sh
+gcc -O2 -Isource -o t pc/tests/spezialschuesse.c source/game.c -lm && ./t
+```
+Menü-Screenshots (Oberfläche wird am PC als Zeichenbefehle protokolliert und mit Python gerendert):
+```sh
+gcc -O2 -o ui pc/ui_shots.c pc/ui_log.c pc/audio_stub.c pc/gfx_soft.c source/ui.c source/scene.c source/mesh.c source/game.c -lm && ./ui out && python3 pc/render_ui.py out
+```
 Die Spiellogik ist plattformunabhängig und lässt sich ohne 3DS testen:
 ```sh
 gcc -O2 -o sim pc/sim_test.c source/game.c -lm && ./sim                 # Bots gegen Bots, alle Arenen
@@ -74,6 +82,7 @@ gcc -O2 -o shots pc/shots.c pc/gfx_soft.c source/scene.c source/mesh.c source/ga
 | `source/game.c` | Physik, Kollisionen, Bot-KI, Regeln |
 | `source/scene.c` | prozedurale 3D-Modelle (Autos, Ball, Arenen) und Kamera |
 | `source/gfx_3ds.c`, `vshader.v.pica` | citro3d-Renderer mit Beleuchtung im Vertex-Shader |
-| `source/main.c` | Menüs, HUD, Eingabe, Speicherstand |
+| `source/ui.c` | Menüs, HUD, Spielablauf, Speicherstand (plattformunabhängig) |
+| `source/main.c` | 3DS-Start, Eingabe, Tastatur, citro2d-Zeichenfunktionen |
 | `source/audio.c` | synthetisierte Soundeffekte (NDSP) |
 | `pc/` | Tests und Software-Renderer für den PC |

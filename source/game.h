@@ -88,6 +88,8 @@ typedef struct {
 	float botJumpHold;
 	int botWantDodge;
 	float botAerial;
+	float botDodgeUp;  // Hoehenanteil des geplanten Flips
+	int botMode;       // 0 Angriff, 1 Unterstuetzung, 2 Torwart
 	// Statistik
 	int goals, shots, saves;
 } Car;
@@ -144,6 +146,8 @@ typedef struct {
 	float shake;
 	unsigned rng;
 	float gameTime;
+	V2 pred[40];       // Ballvorhersage (alle 0.05 s) fuer die Bots
+	int npred;
 } Game;
 
 void game_init(Game* g, const MatchSetup* s);

@@ -27,3 +27,5 @@ void scene_draw_garage(const CarStyle* st, int team, float t);
 void scene_draw_showroom(const CarStyle* st, int team, float t);
 // Hintergrund fuer Menues: Kamerafahrt durch die aktuelle Arena (+ Autos)
 void scene_draw_menu(const Game* demo, float t);
+int scene_project(const Camera* cam, V3 p, float* sx, float* sy);
+void scene_draw_icon(const CarStyle* st, int team);

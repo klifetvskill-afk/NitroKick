@@ -17,7 +17,7 @@ static Mesh s_wheels[NUM_WHEELS];
 static Mesh s_toppers[NUM_TOPPERS];
 static Mesh s_ball, s_shadow, s_cube, s_flame, s_padBase, s_padOrb, s_turntable, s_garageBg;
 static Mesh s_showBg, s_showLights; // Showroom im Hauptmenue
-static Mesh s_arenaLit, s_arenaUnlit, s_arenaGlass;
+static Mesh s_arenaLit, s_arenaUnlit, s_arenaGlass, s_sky;
 static int s_map = -1;
 static V3 s_lightDir;
 
@@ -170,7 +170,7 @@ static void buildCars(void) {
 // ---------------------------------------------------------------- Kleinkram
 static void buildMisc(void) {
 	mesh_init(&s_ball);
-	mesh_sphere(&s_ball, v3(0, 0, 0), BALL_R, 16, 10, 0xF2F2F2, 0x3A4150, 3);
+	mesh_sphere(&s_ball, v3(0, 0, 0), BALL_R, 22, 14, 0xF4F6FA, 0x252A38, 4);
 	mesh_init(&s_shadow);
 	mesh_disc_y(&s_shadow, v3(0, 0, 0), 1.0f, 16, 0x000000);
 	mesh_init(&s_cube);
@@ -268,7 +268,8 @@ static void buildDecor(const MapDef* mp) {
 	unsigned rng = 777;
 	float W = mp->W, H = mp->H;
 	// Himmel (Verlauf)
-	mesh_quad_grad(&s_arenaUnlit, v3(-500, -60, -220), v3(500, -60, -220), v3(500, 160, -220), v3(-500, 160, -220), mp->skyLow, mp->sky);
+	mesh_quad_grad(&s_sky, v3(-500, -60, -220), v3(500, -60, -220), v3(500, 40, -220), v3(-500, 40, -220), mp->skyLow, col_mix(mp->skyLow, mp->sky, 0.6f));
+	mesh_quad_grad(&s_sky, v3(-500, 40, -220), v3(500, 40, -220), v3(500, 160, -220), v3(-500, 160, -220), col_mix(mp->skyLow, mp->sky, 0.6f), mp->sky);
 	switch (mp->theme) {
 	case 0: { // Stadion: Flutlicht
 		buildStands(mp, 0x56617A, 0xDDE6F5, 1);
@@ -379,8 +380,9 @@ static void buildDecor(const MapDef* mp) {
 static unsigned teamCol(int t) { return t == 0 ? 0x2F7BFF : 0xFF8A1E; }
 
 static void buildArena(const MapDef* mp) {
-	mesh_clear(&s_arenaLit); mesh_clear(&s_arenaUnlit); mesh_clear(&s_arenaGlass);
+	mesh_clear(&s_arenaLit); mesh_clear(&s_arenaUnlit); mesh_clear(&s_arenaGlass); mesh_clear(&s_sky);
 	float W = mp->W, GD = mp->GD, GH = mp->GH, Z = ARENA_Z;
+	(void)GH;
 	float XE = W + GD;
 	// Aussenboden
 	unsigned outer = col_mul(mp->floorB, 0.55f);
@@ -436,6 +438,28 @@ static void buildArena(const MapDef* mp) {
 		{ float yb0 = profBottom(mp, fabsf(x)) + 0.6f; mesh_quad(&s_arenaUnlit, v3(x - 0.06f, yb0, -Z + 0.03f), v3(x + 0.06f, yb0, -Z + 0.03f), v3(x + 0.06f, t, -Z + 0.03f), v3(x - 0.06f, t, -Z + 0.03f), col_mul(mp->wallAccent, 0.8f)); }
 	}
 	{ float yb = goal_y1(mp) + 0.8f; mesh_quad(&s_arenaUnlit, v3(-W + 0.5f, yb, -Z + 0.04f), v3(W - 0.5f, yb, -Z + 0.04f), v3(W - 0.5f, yb + 0.2f, -Z + 0.04f), v3(-W + 0.5f, yb + 0.2f, -Z + 0.04f), mp->wallAccent); }
+	// Rueckwand-Grafik: Emblem in der Mitte und Pfeile in Teamfarbe Richtung gegnerisches Tor
+	{
+		float zw = -Z + 0.05f, cy = mp->H * 0.5f;
+		unsigned ec = col_mix(mp->wall, mp->wallAccent, 0.75f);
+		for (int k = 0; k < 40; k++) {
+			float a0 = k * 2 * PI / 40, a1 = (k + 1) * 2 * PI / 40;
+			mesh_beam(&s_arenaUnlit, v3(cosf(a0) * 4.2f, cy + sinf(a0) * 4.2f, zw), v3(cosf(a1) * 4.2f, cy + sinf(a1) * 4.2f, zw), 0.09f, ec);
+			mesh_beam(&s_arenaUnlit, v3(cosf(a0) * 3.3f, cy + sinf(a0) * 3.3f, zw), v3(cosf(a1) * 3.3f, cy + sinf(a1) * 3.3f, zw), 0.04f, ec);
+		}
+		// Blitz im Emblem
+		mesh_tri(&s_arenaUnlit, v3(0.6f, cy + 2.6f, zw), v3(-1.4f, cy - 0.3f, zw), v3(0.2f, cy - 0.3f, zw), ec);
+		mesh_tri(&s_arenaUnlit, v3(-0.2f, cy + 0.3f, zw), v3(1.4f, cy + 0.3f, zw), v3(-0.6f, cy - 2.6f, zw), ec);
+		for (int t = 0; t < 2; t++) {
+			float dir = t == 0 ? 1.0f : -1.0f; // Blau greift nach rechts an
+			unsigned tc = col_mix(mp->wall, teamCol(t), 0.55f);
+			for (int k = 0; k < 3; k++) {
+				float x = -dir * (W * 0.55f) + dir * k * 2.2f;
+				mesh_beam(&s_arenaUnlit, v3(x, cy + 1.8f, zw), v3(x + dir * 1.5f, cy, zw), 0.22f, tc);
+				mesh_beam(&s_arenaUnlit, v3(x + dir * 1.5f, cy, zw), v3(x, cy - 1.8f, zw), 0.22f, tc);
+			}
+		}
+	}
 	// Tornetz
 	for (int t = 0; t < 2; t++) {
 		float s = t == 0 ? -1.0f : 1.0f;
@@ -494,7 +518,7 @@ static void buildArena(const MapDef* mp) {
 void scene_init(void) {
 	buildCars();
 	buildMisc();
-	mesh_init(&s_arenaLit); mesh_init(&s_arenaUnlit); mesh_init(&s_arenaGlass);
+	mesh_init(&s_arenaLit); mesh_init(&s_arenaUnlit); mesh_init(&s_arenaGlass); mesh_init(&s_sky);
 	for (int i = 0; i < NUM_BODIES; i++) { gfx_upload(&s_cars[i].paint); gfx_upload(&s_cars[i].accent); gfx_upload(&s_cars[i].fixed); }
 	for (int i = 0; i < NUM_WHEELS; i++) gfx_upload(&s_wheels[i]);
 	for (int i = 1; i < NUM_TOPPERS; i++) gfx_upload(&s_toppers[i]);
@@ -527,9 +551,9 @@ void scene_init(void) {
 
 void scene_set_map(int idx) {
 	if (idx == s_map) return;
-	gfx_release(&s_arenaLit); gfx_release(&s_arenaUnlit); gfx_release(&s_arenaGlass);
+	gfx_release(&s_arenaLit); gfx_release(&s_arenaUnlit); gfx_release(&s_arenaGlass); gfx_release(&s_sky);
 	buildArena(&g_maps[idx]);
-	gfx_upload(&s_arenaLit); gfx_upload(&s_arenaUnlit); gfx_upload(&s_arenaGlass);
+	gfx_upload(&s_arenaLit); gfx_upload(&s_arenaUnlit); gfx_upload(&s_arenaGlass); gfx_upload(&s_sky);
 	s_map = idx;
 }
 int scene_current_map(void) { return s_map; }
@@ -613,7 +637,19 @@ void scene_camera_update(Camera* cam, const Game* g, float dt) {
 	cam->target = v3(cam->x + sx, cam->y + sy, 0);
 }
 
+typedef struct { unsigned sky, gnd; float fogStart, fogDens, fogMax; } Env;
+static const Env s_env[5] = {
+	{ 0xA8B8D8, 0x5E5A50, 45, 1.0f / 140, 0.55f },   // Stadion
+	{ 0x9A80D0, 0x3A2C55, 40, 1.0f / 110, 0.70f },   // Neon
+	{ 0xE0C0A0, 0x6A5038, 45, 1.0f / 130, 0.60f },   // Wueste
+	{ 0xC8E4FF, 0x7890A8, 40, 1.0f / 120, 0.65f },   // Eis
+	{ 0x9098C8, 0x30344A, 60, 1.0f / 200, 0.40f },   // Orbit
+};
+
 static void drawWorld(const Game* g) {
+	const Env* e = &s_env[g->map.theme % 5];
+	gfx_set_env(e->sky, e->gnd, g->map.skyLow, e->fogStart, e->fogDens, e->fogMax);
+	gfx_draw(&s_sky, NULL, WHITE, 1, GFX_NOFOG);
 	gfx_draw(&s_arenaLit, NULL, WHITE, 1, 1);
 	gfx_draw(&s_arenaUnlit, NULL, WHITE, 1, 0);
 	// Boost-Pads
@@ -736,4 +772,15 @@ void scene_draw_icon(const CarStyle* st, int team) {
 	M4 b = m4translate(1.55f, 1.55f, -0.6f), sc = m4scale(0.55f, 0.55f, 0.55f), r = m4rotZ(0.5f);
 	b = m4mul(&b, &sc); b = m4mul(&b, &r);
 	gfx_draw(&s_ball, &b, 0xFFFFFF, 1, 1);
+}
+
+// Weltpunkt -> Bildschirmkoordinate (oberer Bildschirm, 400x240); 0 wenn hinter der Kamera
+int scene_project(const Camera* cam, V3 p, float* sx, float* sy) {
+	M4 view = m4lookAt(cam->eye, cam->target, v3(0, 1, 0));
+	V3 q = m4point(&view, p);
+	if (q.z > -0.5f) return 0;
+	float f = 1.0f / tanf(FOVY * PI / 360.0f), a = 400.0f / 240.0f;
+	*sx = (f / a * q.x / -q.z * 0.5f + 0.5f) * 400.0f;
+	*sy = (1 - (f * q.y / -q.z * 0.5f + 0.5f)) * 240.0f;
+	return 1;
 }

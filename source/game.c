@@ -186,7 +186,11 @@ void game_kickoff(Game* g) {
 		c->driveSign = 0; c->turnAnim = 0; c->rollAnim = 0;
 		c->touchTimer = 0; c->boosting = 0;
 		c->botRole = k;
-		c->botThink = 0.02f + game_randf(&g->rng) * (0.10f - 0.06f * c->skill); // Reaktionszeit beim Anstoss (fair: fast gleichzeitig)
+		c->botThink = 0; // wird unten fuer beide Teams gleich gesetzt
+	}
+	{ // gleiche Reaktionszeit fuer beide Teams -> faires 50/50 beim Anstoss
+		float d = 0.03f + game_randf(&g->rng) * 0.05f;
+		for (int i = 0; i < g->ncars; i++) g->cars[i].botThink = d + g->cars[i].botRole * 0.15f;
 	}
 	g->ball.pos = v2(0, BALL_R + 0.01f);
 	g->ball.vel = v2(0, 0);
@@ -603,7 +607,7 @@ static void carBall(Game* g, int ci) {
 		b->vel = v2mad(b->vel, n, extra);
 		c->vel = v2mad(c->vel, n, vn * 0.12f);
 		float sp = v2len(b->vel);
-		float cap = crit ? 52.0f : 40.0f;
+		float cap = crit ? 52.0f : 36.0f;
 		if (sp > cap) b->vel = v2scale(b->vel, cap / sp);
 		b->shot = SHOT_NONE;
 		if (crit) {
@@ -680,8 +684,37 @@ static __attribute__((unused)) void carCar(Game* g, int i, int j) {
 }
 
 // ---------------------------------------------------------------- KI
-static float predictBallX(Game* g, float t) {
-	return g->ball.pos.x + g->ball.vel.x * t;
+#define PRED_DT 0.05f
+
+// Flugbahn des Balls (inkl. Wandabprallern) fuer die naechsten 2 Sekunden voraus berechnen
+static void predictBall(Game* g) {
+	Ball tmp = g->ball;
+	unsigned ev = g->events;
+	g->npred = 0;
+	const int sub = 4;
+	for (int k = 0; k < 40; k++) {
+		for (int s = 0; s < sub; s++) {
+			float dt = PRED_DT / sub;
+			tmp.vel.y -= g->map.ballGravity * dt;
+			tmp.pos = v2mad(tmp.pos, tmp.vel, dt);
+			ballWorld(g, &tmp);
+		}
+		g->pred[g->npred++] = tmp.pos;
+	}
+	g->events = ev; // Vorhersage erzeugt keine Ereignisse
+}
+
+static float carDriveSpeed(const Car* c) { return (c->boost > 15 && c->skill > 0.35f) ? 21.0f : 14.0f; }
+
+// Stick so setzen, dass das Auto am Boden zu x faehrt (oder von der Wand herunter)
+static void botDriveTo(Game* g, Car* c, float x, int allowBoost) {
+	Input* in = &c->in;
+	float dx = x - c->pos.x;
+	if (c->groundN.y < 0.6f) { in->sx = 0; in->sy = -1; return; }
+	if (fabsf(dx) > 0.4f) in->sx = dx > 0 ? 1.0f : -1.0f;
+	V2 fw = car_forward(c);
+	if (allowBoost && c->skill > 0.35f && fabsf(dx) > 6 && fw.x * dx > 0 && c->boost > 8 && c->groundN.y > 0.9f) in->boost = 1;
+	(void)g;
 }
 
 static void botThink(Game* g, Car* c, float dt) {
@@ -690,111 +723,185 @@ static void botThink(Game* g, Car* c, float dt) {
 	if (g->state != ST_PLAY) return;
 	if (c->botThink > 0) { c->botThink -= dt; return; }
 	Ball* b = &g->ball;
-	float W = g->map.W;
-	float att = c->team == 0 ? 1.0f : -1.0f;   // Angriffsrichtung
-	float ownGoal = -att * W;
+	const MapDef* m = &g->map;
+	float W = m->W;
+	float att = c->team == 0 ? 1.0f : -1.0f;      // Angriffsrichtung
+	float ownGoalX = -att * W;
+	float g0 = goal_y0(m), g1 = goal_y1(m);
 	float sk = c->skill;
+	int me = (int)(c - g->cars);
 
-	// Rollen: der Bot, der am besten zum Ball steht, greift an
-	int myIdx = (int)(c - g->cars);
-	float bestScore = 1e9f; int best = myIdx;
+	// ---- Rollenverteilung: wer am schnellsten von der richtigen Seite am Ball ist, greift an
+	float myScore = 0;
+	int rank = 0, mates = 0;
 	for (int i = 0; i < g->ncars; i++) {
 		Car* o = &g->cars[i];
 		if (o->team != c->team) continue;
 		float dx = fabsf(o->pos.x - b->pos.x);
-		float wrongSide = ((o->pos.x - b->pos.x) * att > 0) ? 8.0f : 0.0f;
-		float sc = dx + wrongSide + (o->human ? -2.0f : 0.0f);
-		if (sc < bestScore) { bestScore = sc; best = i; }
+		float wrong = ((o->pos.x - b->pos.x) * att > 0) ? 10.0f : 0.0f;
+		float sc = dx + wrong + (o->human ? -3.0f : 0.0f) + o->pos.y * 0.3f;
+		if (i == me) myScore = sc;
+		mates++;
+		(void)sc;
 	}
-	int attacker = (best == myIdx);
-	float danger = (b->pos.x - ownGoal) * att; // Abstand Ball zu eigenem Tor
-	if (danger < 9 && fabsf(c->pos.x - b->pos.x) < 14) attacker = 1;
-
-	float t = clampf(fabsf(b->pos.x - c->pos.x) / 16.0f, 0, 0.9f);
-	float bx = predictBallX(g, t * (0.4f + 0.6f * sk));
-	bx = clampf(bx, -W - 2, W + 2);
-	V2 target;
-	int wrongSide = (c->pos.x - b->pos.x) * att > -0.5f;
-
-	if (attacker) {
-		if (wrongSide && danger > 4) {
-			// zurueck hinter den Ball - ueber den Ball springen, wenn er im Weg liegt
-			target = v2(b->pos.x - att * 7, 0);
-			float dx = (b->pos.x - c->pos.x);
-			if (c->grounded && fabsf(dx) < 4.5f && b->pos.y < 3.5f && (dx * (target.x - c->pos.x) > 0)) {
-				in->jumpPressed = 1; c->botJumpHold = 0.15f;
-			}
-		} else {
-			target = v2(bx - att * (BALL_R + 0.6f), 0);
-		}
-	} else {
-		float homeX = ownGoal + att * (6 + 4 * (c->botRole - 1));
-		target = v2(homeX, 0);
-		if (wrongSide) target.x = fminf(target.x * att, (b->pos.x - att * 6) * att) * att;
+	for (int i = 0; i < g->ncars; i++) {
+		Car* o = &g->cars[i];
+		if (o->team != c->team || i == me) continue;
+		float dx = fabsf(o->pos.x - b->pos.x);
+		float wrong = ((o->pos.x - b->pos.x) * att > 0) ? 10.0f : 0.0f;
+		float sc = dx + wrong + (o->human ? -3.0f : 0.0f) + o->pos.y * 0.3f;
+		if (sc < myScore || (sc == myScore && i < me)) rank++;
 	}
+	c->botMode = rank == 0 ? 0 : (rank == 1 && mates == 3 ? 1 : 2);
+	if (mates == 2 && rank == 1) c->botMode = 2;
 
-	float dx = target.x - c->pos.x;
-	if (c->grounded) {
-		if (c->groundN.y < 0.6f) {
-			in->sy = -1; // von der Wand herunter
-			if (fabsf(c->groundN.x) > 0.8f && c->pos.y > 5 && sk > 0.4f) in->jumpPressed = 1;
-		} else if (fabsf(dx) > 0.5f) in->sx = dx > 0 ? 1.0f : -1.0f;
-		else if (!attacker) {
-			// in Richtung Ball schauen
-			V2 fw = car_forward(c);
-			if (fw.x * (b->pos.x - c->pos.x) < 0) in->sx = (b->pos.x - c->pos.x) > 0 ? 0.5f : -0.5f;
-		}
-		// Boost
-		V2 fw = car_forward(c);
-		if (sk > 0.4f && fabsf(dx) > 7 && fw.x * dx > 0 && c->boost > 10 && c->groundN.y > 0.9f) in->boost = 1;
-		if (attacker && fabsf(b->pos.x) < 0.5f && v2len(b->vel) < 0.5f && c->boost > 0) in->boost = 1; // Anstoss
+	// ---- Gefahr: fliegt der Ball aufs eigene Tor?
+	int threatK = -1;
+	for (int k = 0; k < g->npred; k++) {
+		V2 p = g->pred[k];
+		if ((p.x - ownGoalX) * att < 1.5f && p.y > g0 - 1.0f && p.y < g1 + 1.0f) { threatK = k; break; }
+	}
+	int wrongSide = (c->pos.x - b->pos.x) * att > -0.6f;
+	if (threatK >= 0 && threatK < 30 && (c->botMode != 0 || wrongSide)) c->botMode = 2;
 
-		// Schuss / Sprung zum Ball
-		float bdx = b->pos.x - c->pos.x;
-		float bdy = b->pos.y - c->pos.y;
-		if (attacker && !wrongSide && bdx * att > 0) {
-			float reach = 2.2f + fabsf(c->vel.x) * 0.18f;
-			if (fabsf(bdx) < reach && bdy > 1.6f && bdy < 5.5f && game_randf(&g->rng) < 0.25f + sk * 0.6f) {
-				in->jumpPressed = 1; c->botJumpHold = 0.2f;
-				c->botWantDodge = (bdy < 3.5f && sk > 0.4f);
-			} else if (fabsf(bdx) < 3.0f && bdy < 1.6f && sk > 0.45f && game_randf(&g->rng) < 0.08f + 0.1f * sk) {
-				in->jumpPressed = 1; c->botWantDodge = 1;
-			}
-			// Luftangriff
-			if (sk > 0.8f && bdy > 5 && bdy < 11 && fabsf(bdx) < 7 && c->boost > 30 && fabsf(b->vel.y) < 8) {
-				in->jumpPressed = 1; c->botAerial = 1.6f;
-			}
-		}
-	} else {
-		V2 fw = car_forward(c);
+	// ---- Luftsteuerung (Aerial, Flip, Landen)
+	if (!c->grounded) {
 		if (c->botAerial > 0 && c->boost > 0) {
 			c->botAerial -= dt;
-			V2 to = v2norm(v2sub(v2mad(b->pos, b->vel, 0.15f), c->pos));
+			V2 tgt = c->botTarget;
+			V2 to = v2norm(v2sub(tgt, c->pos));
 			float err = wrapAngle(atan2f(to.y, to.x) - c->ang);
-			in->sx = to.x; in->sy = to.y;   // Nase Richtung Ball
-			if (fabsf(err) < 0.6f) in->boost = 1;
-			if (c->jumps == 1 && c->jumpTimer > 0.15f && c->jumpTimer < 0.3f) { in->jumpPressed = 1; in->sx = in->sy = 0; } // Doppelsprung, kein Flip
-		} else {
-			c->botAerial = 0;
-			// zweiter Sprung als Flip Richtung Ball
-			if (c->botWantDodge && c->jumps == 1 && c->jumpTimer > 0.12f) {
-				V2 rel = v2sub(b->pos, c->pos);
-				if (v2len(rel) < 4.0f) {
-					in->sx = rel.x > 0 ? 1.0f : -1.0f;
-					in->sy = clampf(rel.y * 0.3f, -0.4f, 0.6f);
-					in->jumpPressed = 1;
-					c->botWantDodge = 0;
-				} else if (c->jumpTimer > 0.8f) c->botWantDodge = 0;
-			} else if (c->dodgeTimer <= 0) {
-				// aufrecht landen
-				// waagerecht ausrichten (Raeder nach unten)
-				in->sx = (float)c->face; in->sy = 0;
-				(void)fw;
+			in->sx = to.x; in->sy = to.y;
+			if (fabsf(err) < 0.5f) in->boost = 1;
+			if (c->jumps == 1 && c->jumpTimer > 0.12f && c->jumpTimer < 0.25f) { in->jumpPressed = 1; in->sx = in->sy = 0; }
+			// kurz vor dem Ball: Flip in den Ball
+			V2 rel = v2sub(b->pos, c->pos);
+			if (v2len(rel) < 3.2f && c->jumps < 2 && rel.x * att > 0) {
+				in->sx = att; in->sy = clampf(rel.y * 0.25f, -0.3f, 0.7f); in->jumpPressed = 1; c->botAerial = 0;
 			}
+			return;
+		}
+		c->botAerial = 0;
+		if (c->botWantDodge && c->jumps == 1 && c->jumpTimer > 0.1f) {
+			V2 rel = v2sub(b->pos, c->pos);
+			// nur flippen, wenn der Ball dadurch nicht aufs eigene Tor geht
+			if (v2len(rel) < 3.8f && rel.x * att > -0.5f) {
+				in->sx = att; in->sy = c->botDodgeUp;
+				in->jumpPressed = 1;
+				c->botWantDodge = 0;
+			} else if (c->jumpTimer > 0.7f) c->botWantDodge = 0;
+			return;
+		}
+		if (c->dodgeTimer <= 0) { in->sx = (float)c->face; in->sy = 0; } // waagerecht landen
+		return;
+	}
+
+	// ---- Torwart / Abwehr
+	if (c->botMode == 2) {
+		float home = ownGoalX + att * (2.5f + (threatK < 0 ? 3.0f : 0.0f));
+		if (threatK >= 0) {
+			// Abfangpunkt: erster Punkt der Flugbahn, den ich von der Torseite aus rechtzeitig erreiche
+			int kk = threatK;
+			for (int k = 0; k <= threatK; k++) {
+				V2 q = g->pred[k];
+				if (q.y > ((sk > 0.5f && c->boost > 15) ? 13.0f : 6.5f)) continue;
+				float ax = q.x - att * (BALL_R + 0.9f);
+				if ((ax - ownGoalX) * att < 0.5f) continue;
+				float tNeed = fabsf(ax - c->pos.x) / carDriveSpeed(c) + (q.y > 3 ? 0.3f + q.y * 0.04f : 0) + 0.1f;
+				if (tNeed <= k * PRED_DT) { kk = k; break; }
+			}
+			V2 p = g->pred[kk];
+			float tArr = kk * PRED_DT;
+			float goalSide = (p.x - c->pos.x) * att; // > 0: ich stehe zwischen Ball und eigenem Tor
+			if (goalSide > 0.8f && p.y > 3.0f) {
+				float rise = p.y - c->pos.y;
+				float tJump = rise < 4 ? 0.35f : 0.55f + rise * 0.05f;
+				if (tArr < tJump + 0.1f && fabsf(p.x - c->pos.x) < 4 + 10 * tArr) {
+					in->jumpPressed = 1;
+					c->botTarget = v2(p.x - att * 1.3f, p.y - 0.4f);
+					c->botAerial = (rise > 4.5f && c->boost > 15 && sk > 0.3f) ? 1.2f : 0;
+					c->botWantDodge = c->botAerial == 0 && sk > 0.4f;
+					c->botDodgeUp = 0.5f;
+					return;
+				}
+			}
+			float tx = goalSide > 0.8f ? p.x - att * (BALL_R + 0.9f) : ownGoalX + att * 1.0f; // sonst schnell zurueck aufs Tor
+			botDriveTo(g, c, tx, 1);
+			if (fabsf(tx - c->pos.x) < 0.5f) { V2 fw = car_forward(c); if (fw.x * att < 0) in->sx = att; }
+			return;
+		}
+		botDriveTo(g, c, home, 1);
+		if (fabsf(home - c->pos.x) < 0.6f) { V2 fw = car_forward(c); if (fw.x * att < 0) in->sx = att * 0.6f; else in->sx = 0; }
+		return;
+	}
+
+	// ---- Unterstuetzung: hinter dem Ball bleiben
+	if (c->botMode == 1) {
+		float sx = b->pos.x - att * 12;
+		sx = clampf(sx * att, -W + 6, W - 10) * att;
+		botDriveTo(g, c, sx, 1);
+		return;
+	}
+
+	// ---- Angriff: Abfangpunkt suchen
+	float speed = carDriveSpeed(c);
+	float maxAir = (sk > 0.6f && c->boost > 25) ? 14.0f : 6.5f;
+	int kSel = g->npred - 1;
+	for (int k = 0; k < g->npred; k++) {
+		V2 p = g->pred[k];
+		if (p.y > maxAir) continue;
+		float ax = p.x - att * (BALL_R + 0.9f);
+		float tNeed = fabsf(ax - c->pos.x) / speed + (p.y > 3.0f ? 0.25f + p.y * 0.04f : 0.0f) + 0.1f + (1 - sk) * 0.25f;
+		if (tNeed <= k * PRED_DT) { kSel = k; break; }
+	}
+	V2 p = g->pred[kSel];
+	float tHit = kSel * PRED_DT;
+	float distGoal = fabsf(att * W - p.x);
+
+	// falsche Seite: nicht in den Ball fahren, sondern zuruecklaufen / drueberspringen
+	if ((c->pos.x - p.x) * att > -0.6f) {
+		float backX = p.x - att * 7;
+		float bdx = b->pos.x - c->pos.x;
+		if (fabsf(bdx) < 4.0f && b->pos.y < 3.2f && bdx * (backX - c->pos.x) > 0 && c->groundN.y > 0.9f && b->vel.x * att > -4) {
+			in->jumpPressed = 1; c->botWantDodge = 0; // ueber den Ball
+		}
+		botDriveTo(g, c, backX, 1);
+		return;
+	}
+
+	float approachX = p.x - att * (BALL_R + 0.9f);
+	botDriveTo(g, c, approachX, 1);
+	// Anstoss: Vollgas
+	if (fabsf(b->pos.x) < 0.5f && v2len(b->vel) < 0.5f && c->boost > 0) in->boost = 1;
+
+	float bdx = b->pos.x - c->pos.x, bdy = b->pos.y - c->pos.y;
+	float reach = 2.4f + fabsf(c->vel.x) * 0.12f;
+	int facing = car_forward(c).x * att > 0.5f;
+	if (!facing || bdx * att < 0) return;
+	if (fabsf(b->pos.x) < 1.0f && v2len(b->vel) < 1.0f) return; // Anstoss: draufhalten, nicht springen
+
+	// Ball hoch: Luftangriff
+	if (p.y > 6.5f && maxAir > 7 && tHit < 1.3f && fabsf(p.x - c->pos.x) < 12 && (p.x - c->pos.x) * att > 1.5f) {
+		in->jumpPressed = 1;
+		c->botTarget = v2(p.x - att * 1.2f, p.y - 0.6f); // leicht hinter/unter den Ball -> Richtung Tor
+		c->botAerial = 1.6f;
+		return;
+	}
+	// Sprungschuss / Flip
+	if (fabsf(bdx) < reach) {
+		int nearGoal = distGoal < 20;
+		if (bdy > 1.4f && bdy < 6.0f && game_randf(&g->rng) < 0.3f + sk * 0.6f) {
+			in->jumpPressed = 1;
+			c->botWantDodge = sk > 0.35f;
+			c->botDodgeUp = nearGoal ? 0.75f : 0.35f;
+		} else if (bdy <= 1.4f && sk > 0.4f && game_randf(&g->rng) < 0.1f + 0.15f * sk) {
+			// flacher Ball: unterlaufen und hochflippen, damit er ins hohe Tor kann
+			in->jumpPressed = 1;
+			c->botWantDodge = 1;
+			c->botDodgeUp = nearGoal ? 0.85f : 0.3f;
 		}
 	}
-	// Ungenauigkeit fuer schwache Bots
-	if (sk < 0.5f && game_randf(&g->rng) < 0.04f) in->sx = 0;
+	if (sk < 0.4f && game_randf(&g->rng) < 0.05f) in->sx = 0; // Ungenauigkeit fuer schwache Bots
 }
 
 // ---------------------------------------------------------------- Update
@@ -879,6 +986,7 @@ void game_update(Game* g, float dt) {
 	g->gameTime += dt;
 	if (g->shake > 0) g->shake = fmaxf(0, g->shake - dt);
 
+	predictBall(g);
 	for (int i = 0; i < g->ncars; i++) {
 		Car* c = &g->cars[i];
 		if (!c->human) botThink(g, c, dt);
@@ -914,6 +1022,8 @@ void game_update(Game* g, float dt) {
 	}
 	updateParticles(g, dt);
 	if (g->calloutTimer > 0) g->calloutTimer -= dt;
+	if (!g->ball.shot && !g->ball.hidden && v2len(g->ball.vel) > 24 && (game_rand(&g->rng) & 1)) // Tempo-Spur
+		spawnParticle(g, v3(g->ball.pos.x, g->ball.pos.y, (game_randf(&g->rng) - 0.5f) * 1.2f), v3(0, 0, 0), 0.3f, 0.35f, 0xDDE8FF);
 	if (g->ball.shot) {
 		static const unsigned shotCol[5] = { 0, 0xC77DFF, 0xFFC93C, 0xFF5A3C, 0x6FF2FF };
 		if (v2len(g->ball.vel) < 15 || g->ball.hidden) g->ball.shot = SHOT_NONE;
