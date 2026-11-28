@@ -52,7 +52,17 @@ static uint32_t bot_buttons(int frame) {
 		if (d < best) { best = d; tx = hx; ty = hy; }
 	}
 	float dx = tx - px, dy = ty - py;
+	static float bestX; static int stuck, unstick;
+	if (G.scene == SC_LEVEL && G.sceneTimer < 2) { bestX = 0; stuck = unstick = 0; }
 	if (G.scene == SC_LEVEL && !g_level.mbActive) {
+		if (P.body.x > bestX + 4) { bestX = P.body.x; stuck = 0; }
+		else if (++stuck > 180) { unstick = 70; stuck = 0; }
+		if (unstick > 0) {
+			/* back off, then take a running jump */
+			unstick--;
+			if (unstick > 45) return b | BTN_LEFT;
+			return b | BTN_RIGHT | ((unstick < 40 && P.body.onGround && !(g_in.raw & BTN_A)) || (!P.body.onGround) ? BTN_A : 0);
+		}
 		/* run right, jump over walls/gaps */
 		float ahead = P.body.x + 14;
 		int gap = !world_point_solid(ahead, P.body.y + 6) && !world_point_solid(ahead + 8, P.body.y + 6);
@@ -64,7 +74,7 @@ static uint32_t bot_buttons(int frame) {
 		if (P.body.onGround) {
 			if (gap && !landing) { /* wait for a moving platform */ }
 			else b |= BTN_RIGHT;
-			if ((gap && landing) || wall) b |= BTN_A;
+			if (((gap && landing) || wall) && !(g_in.raw & BTN_A)) b |= BTN_A; /* re-press for a new jump */
 		} else {
 			b |= BTN_RIGHT;
 			b |= BTN_A; /* hold for full jump height */
@@ -91,7 +101,6 @@ static int run_frames(int maxFrames, Scene until) {
 	for (f = 0; f < maxFrames; f++) {
 		input_update(bot_buttons(f), 0, 0, 0);
 		if (s_god) { P.hp = P.maxHp; }
-		if (getenv("DBG") && f % 30 == 0 && G.scene == SC_LEVEL) printf("f%d x%.0f y%.0f g%d st%d mov%.0f\n", f, P.body.x, P.body.y, P.body.ground, P.state, g_world.s[14].x);
 		game_update();
 		if (G.scene == until || G.scene == SC_GAMEOVER) break;
 	}
