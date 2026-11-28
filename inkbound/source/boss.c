@@ -94,10 +94,11 @@ void boss_damage(float dmg, float x, float y) {
 		cam_shake(8);
 		return;
 	}
-	int newPhase = B.hp < B.maxHp * 0.333f ? 3 : (B.hp < B.maxHp * 0.666f ? 2 : 1);
+	int newPhase = B.hp < B.maxHp * 0.25f ? 4 : (B.hp < B.maxHp * 0.5f ? 3 : (B.hp < B.maxHp * 0.75f ? 2 : 1));
 	if (newPhase > B.phase) {
 		B.phase = newPhase;
-		B.transition = 80;
+		B.transition = newPhase == 4 ? 110 : 80;
+		G.flash = 1;
 		bullets_clear(1);
 		audio_sfx(SFX_PHASE, 0.9f);
 		cam_shake(6);
@@ -114,7 +115,15 @@ void boss_update(void) {
 		B.intro--;
 		if (B.intro == 60) audio_sfx(SFX_ROAR, 0.7f);
 	}
-	if (B.transition > 0) B.transition--;
+	if (B.transition > 0) {
+		B.transition--;
+		/* transformation: smoke puffs and ink bursts around the boss */
+		if (B.transition % 7 == 0) {
+			part_burst(PT_SMOKE, B.fx + frange(-40, 40), B.fy + frange(-40, 30), 2, 1.5f, 8, C_CREAM);
+			part_burst(PT_INK, B.fx + frange(-30, 30), B.fy + frange(-30, 30), 3, 3, 2, C_INK);
+		}
+		if (B.phase == 4 && B.transition == 45) { part_burst(PT_SMOKE, B.fx, B.fy, 22, 3.5f, 12, C_CREAM); part_spawn(PT_FLASH, B.fx, B.fy, 0, 0, 16, 90, C_WHITE); audio_sfx(SFX_EXPLODE, 1); audio_sfx(SFX_ROAR, 0.9f); cam_shake(9); }
+	}
 	if (B.dying) {
 		B.deathT++;
 		if (B.deathT == 200) game_fight_won();

@@ -35,9 +35,14 @@ static void init(void) {
 }
 
 static float body_y(void) { return B.y + sinf(B.t * 0.05f) * 4 * (B.phase < 3); }
+static void update_p4(void);
+static void draw_p4(void);
+static void draw(void);
 
 static void update(void) {
+	B.fx = B.x; B.fy = B.phase >= 3 ? B.y : body_y() - 10;
 	if (B.intro) return;
+	if (B.phase == 4) { update_p4(); return; }
 	if (B.dying) {
 		B.P_DROP = approachf(B.P_DROP, 1, 0.03f);
 		if (B.deathT > 60) B.P_CURT = approachf(B.P_CURT, 1, 0.012f);
@@ -216,6 +221,10 @@ static void draw_head(float x, float y, float s, float rot) {
 static void draw_hand(float x, float y, float a) { ink_glove(x, y, 6, a); }
 
 static void draw(void) {
+	if (B.phase == 4) {
+		if (B.transition > 45) { B.phase = 3; B.transition = 0; ink_push(); ink_translate(frange(-2, 2), frange(-2, 2)); draw(); ink_pop(); B.phase = 4; B.transition = 46; return; }
+		draw_p4(); return;
+	}
 	float x = B.x, y = body_y();
 	if (B.dying) {
 		/* pile of limbs on the floor */
@@ -296,7 +305,123 @@ static void draw_fg(void) {
 
 static void portrait(float x, float y, float s) { draw_head(x, y, s, 0); }
 
+/* ================= PHASE 4: The Puppeteer's Hands ================= */
+enum { Q_IDLE = 20, Q_SLAM, Q_SWEEP, Q_SPIRAL };
+#define LX q[0]
+#define LY q[1]
+#define RX q[2]
+#define RY q[3]
+#define HX q[4]
+#define HY q[5]
+#define SPIN q[6]
+#define LIMP q[7]
+
+static void update_p4(void) {
+	if (B.transition) {
+		if (B.transition == 45) { B.LX = 60; B.LY = -40; B.RX = 340; B.RY = -40; B.HX = B.x; B.HY = B.y; B.state = Q_IDLE; B.timer = -20; }
+		return;
+	}
+	if (B.dying) {
+		B.LIMP = approachf(B.LIMP, 1, 0.02f);
+		B.LY = approachf(B.LY, FLOOR_Y - 16, 3); B.RY = approachf(B.RY, FLOOR_Y - 16, 3.4f);
+		B.HY = approachf(B.HY, FLOOR_Y - 14, 2.5f);
+		if (B.deathT == 50) { cam_shake(6); audio_sfx(SFX_EXPLODE, 0.8f); part_burst(PT_DEBRIS, B.HX, FLOOR_Y - 10, 10, 3, 5, HEXC(0xf3d7b5)); }
+		if (B.deathT > 80) B.P_CURT = approachf(B.P_CURT, 1, 0.012f);
+		return;
+	}
+	B.timer++;
+	B.fx = B.HX; B.fy = B.HY;
+	/* the cracked head floats in a lazy figure eight */
+	B.HX = lerpf(B.HX, 200 + sinf(B.t * 0.013f) * 110, 0.03f);
+	B.HY = lerpf(B.HY, 70 + sinf(B.t * 0.026f) * 22, 0.04f);
+	boss_hurt(B.HX, B.HY, 20);
+	hz_circle(B.HX, B.HY, 14);
+	hz_circle(B.LX, B.LY, 22);
+	hz_circle(B.RX, B.RY, 22);
+	switch (B.state) {
+	case Q_IDLE:
+		B.LX = lerpf(B.LX, 70, 0.05f); B.LY = lerpf(B.LY, 60 + sinf(B.t * 0.04f) * 10, 0.05f);
+		B.RX = lerpf(B.RX, 330, 0.05f); B.RY = lerpf(B.RY, 60 + cosf(B.t * 0.04f) * 10, 0.05f);
+		if (B.timer >= boss_cd(36)) { int a = boss_pick(3); boss_set(Q_IDLE + a); B.ip[0] = irand(2); }
+		break;
+	case Q_SLAM: {
+		/* left & right hand take turns smashing down on the player */
+		int step = boss_cd(56), k = B.timer % step, which = (B.timer / step) & 1;
+		float* hx = which ? &B.RX : &B.LX; float* hy = which ? &B.RY : &B.LY;
+		if (k < 30) { *hx = lerpf(*hx, player_cx(), 0.14f); *hy = lerpf(*hy, 30, 0.12f); if (k == 12) boss_warn(*hx - 20, FLOOR_Y - 34, 40, 34, 18); }
+		else if (k < 40) { *hy = approachf(*hy, FLOOR_Y - 16, 18); if (*hy >= FLOOR_Y - 16 && k == 31 + 0) {} }
+		else *hy = approachf(*hy, 50, 3);
+		if (k == 34) {
+			cam_shake(6); audio_sfx(SFX_EXPLODE, 0.7f); part_burst(PT_DUST, *hx, FLOOR_Y, 8, 3, 5, C_SEPIA);
+			for (int d = -1; d <= 1; d += 2) { Bullet* bl = bullet_spawn(BK_BUTTON, *hx, FLOOR_Y - 6, d * 2.6f * boss_spd(), 0, (B.count == 1 && d == 1) ? BF_PARRY : 0); if (bl) { bl->r = 5; bl->vrot = 0.3f * d; bl->color = HEXC(0x5a7bbf); } }
+			B.count++;
+		}
+		if (B.timer >= step * (boss_expert() ? 4 : 3)) boss_set(Q_IDLE);
+	} break;
+	case Q_SWEEP: {
+		/* low sweep (jump!) from the left, then a high sweep (duck!) from the right */
+		int tele = boss_cd(34);
+		if (B.timer == 1) boss_warn(0, FLOOR_Y - 22, TOP_W, 22, tele);
+		if (B.timer < tele) { B.LX = lerpf(B.LX, -20, 0.1f); B.LY = lerpf(B.LY, FLOOR_Y - 12, 0.1f); }
+		else if (B.timer < tele + 70) { B.LX += 6.0f * boss_spd(); B.LY = FLOOR_Y - 12; if (B.timer == tele) audio_sfx(SFX_WHOOSH, 0.8f); }
+		int t2 = tele + 60;
+		if (B.timer == t2) boss_warn(0, FLOOR_Y - 46, TOP_W, 20, tele);
+		if (B.timer > t2 && B.timer < t2 + tele) { B.RX = lerpf(B.RX, 420, 0.1f); B.RY = lerpf(B.RY, FLOOR_Y - 36, 0.1f); }
+		else if (B.timer >= t2 + tele && B.timer < t2 + tele + 75) { B.RX -= 6.0f * boss_spd(); B.RY = FLOOR_Y - 36; if (B.timer == t2 + tele) audio_sfx(SFX_WHOOSH, 0.8f); }
+		if (B.timer > t2 + tele + 80) boss_set(Q_IDLE);
+	} break;
+	case Q_SPIRAL:
+		B.SPIN += 0.3f;
+		if (B.timer > 20 && B.timer < 130 && B.timer % 5 == 0) {
+			for (int arm = 0; arm < 2; arm++) {
+				float a = B.timer * 0.11f + arm * PI_F;
+				Bullet* bl = bullet_spawn(BK_NEEDLE, B.HX, B.HY, cosf(a) * 2.4f * boss_spd(), sinf(a) * 2.4f * boss_spd(), (B.count % 9 == 8) ? BF_PARRY : 0);
+				if (bl) bl->r = 4;
+				B.count++;
+			}
+		}
+		if (B.timer > 150) { boss_set(Q_IDLE); B.SPIN = 0; }
+		break;
+	}
+}
+
+static void draw_big_glove(float x, float y, float ang, float limp) {
+	/* control string up to the puppeteer's cross bar */
+	ink_line(x, y - 14, x + (x < 200 ? 30 : -30), -10, 1.0f, col_alpha(C_CREAM, 0.8f * (1 - limp)));
+	ink_push(); ink_translate(x, y); ink_rotate(ang + limp * 1.2f); ink_scale(1.7f, 1.7f);
+	ink_rect(8, -12, 14, 24, C_WHITE, 1.6f);  /* cuff */
+	for (int k = 0; k < 3; k++) ink_line(10 + k * 4, -11, 10 + k * 4, 11, 0.9f, col_alpha(C_INK, 0.5f));
+	ink_ellipse(-2, 0, 15, 14, C_WHITE, 1.8f);
+	for (int k = 0; k < 4; k++) ink_ellipse(-16, -9 + k * 6, 6, 3.2f, C_WHITE, 1.4f);
+	ink_ellipse(0, -14, 4, 6, C_WHITE, 1.3f);
+	ink_hose(-6, -4, -2, 0, -6, 4, 0.9f, col_alpha(C_INK, 0.5f), 0);
+	ink_pop();
+}
+
+static void draw_p4(void) {
+	float k = B.transition ? 1 - B.transition / 45.0f : 1;
+	/* the puppeteer's huge cross bar */
+	ink_push(); ink_translate(200, -6 + (1 - k) * -40); ink_rotate(sinf(B.t * 0.02f) * 0.05f);
+	ink_rect(-150, -6, 300, 12, C_BROWN, 2); ink_rect(-8, -6, 16, 30, C_BROWN, 2);
+	for (int i = -2; i <= 2; i++) ink_dot(i * 70, 0, 3, C_MUSTARD);
+	ink_pop();
+	if (B.transition) { ink_push(); ink_translate(B.HX, B.HY); ink_scale(k, k); ink_translate(-B.HX, -B.HY); }
+	/* head: cracked paint, strings attached */
+	ink_line(B.HX, B.HY - 18, 200, 0, 0.9f, col_alpha(C_CREAM, 0.8f * (1 - B.LIMP)));
+	ink_push(); ink_translate(B.HX, B.HY); ink_rotate(sinf(B.SPIN) * 0.6f + B.LIMP * 1.4f);
+	ink_translate(-B.HX, -B.HY);
+	draw_head(B.HX, B.HY, 1.35f, sinf(B.t * 0.05f) * 0.15f);
+	ink_line(B.HX - 6, B.HY - 14, B.HX - 2, B.HY - 4, 1.2f, C_INK);
+	ink_line(B.HX - 2, B.HY - 4, B.HX - 8, B.HY + 4, 1.2f, C_INK);
+	ink_pop();
+	draw_big_glove(B.LX, B.LY, 0, B.LIMP);
+	ink_push(); ink_translate(B.RX, B.RY); ink_scale(-1, 1); ink_translate(-B.RX, -B.RY);
+	draw_big_glove(B.RX, B.RY, 0, B.LIMP);
+	ink_pop();
+	if (B.transition) ink_pop();
+}
+
 const BossDef BOSS_MARIONETTE = {
 	"Madame Marionette", "Prima Donna on a String", "\"Dance, little drop! DANCE!\"", "The Velvet Theatre",
-	1650, 100, SONG_BOSS2, 0, init, update, draw, draw_bg, draw_fg, portrait
+	2050, 120, SONG_BOSS2, 0, init, update, draw, draw_bg, draw_fg, portrait
 };

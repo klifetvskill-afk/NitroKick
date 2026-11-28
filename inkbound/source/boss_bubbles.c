@@ -30,6 +30,9 @@ enum { ST_IDLE, ST_BUBBLES, ST_SOAP, ST_DUCKS, ST_WAVE, ST_RAIN, ST_BOUNCE };
 #define P_INFL p[9]
 
 static float head_y(void) { return FLOOR_Y - 84 - B.P_RISE; }
+static void update_p4(void);
+static void draw_p4(void);
+static void draw(void);
 
 static void init(void) {
 	B.x = TUB_X; B.y = FLOOR_Y;
@@ -72,7 +75,9 @@ static void spawn_ducks(void) {
 
 static void update(void) {
 	B.P_CHEEK *= 0.9f; B.P_ARM *= 0.9f;
+	B.fx = B.phase == 3 ? B.P_BX : B.x; B.fy = B.phase == 3 ? B.P_BY : head_y() + 20;
 	if (B.intro) return;
+	if (B.phase == 4) { update_p4(); return; }
 	if (B.dying) {
 		B.P_INFL = B.deathT < 90 ? B.deathT / 90.0f : 0;
 		if (B.deathT < 90) { if ((B.deathT & 7) == 0) part_spawn(PT_BUBBLE, B.x + frange(-40, 40), head_y() + frange(-20, 40), 0, -1, 40, 4, C_WHITE); cam_shake(1); }
@@ -252,6 +257,10 @@ static void draw_tub(float x, float y) {
 }
 
 static void draw(void) {
+	if (B.phase == 4) {
+		if (B.transition > 45) { B.phase = 3; B.transition = 0; ink_push(); ink_translate(frange(-2, 2), frange(-2, 2)); draw(); ink_pop(); B.phase = 4; B.transition = 46; return; }
+		draw_p4(); return;
+	}
 	if (B.phase == 3 && !B.transition) {
 		float x = B.P_BX, y = B.P_BY;
 		float inf = B.dying ? 1 + B.P_INFL * 0.5f : 1;
@@ -348,7 +357,157 @@ static void portrait(float x, float y, float s) {
 	B.state = st; B.P_CHEEK = ch;
 }
 
+/* ================= PHASE 4: Rubber Duck Rampage ================= */
+enum { Q_IDLE = 20, Q_QUACK, Q_DUCKLINGS, Q_DRAIN, Q_CHARGE };
+#define DX q[0]
+#define DY q[1]   /* hop height */
+#define DVY q[2]
+#define BEAK q[3]
+#define DRAINX q[4]
+#define DRAINK q[5]
+#define DEFL q[6]
+#define HOMEX 300.0f
+
+static void update_p4(void) {
+	if (B.transition) {
+		if (B.transition == 45) { B.DX = HOMEX; B.DY = 0; B.state = Q_IDLE; B.timer = -30; B.DRAINK = 0; }
+		return;
+	}
+	B.BEAK *= 0.88f;
+	if (B.dying) {
+		B.DEFL = approachf(B.DEFL, 1, 0.01f);
+		B.DY = approachf(B.DY, 0, 3);
+		if (B.deathT % 6 == 0 && B.deathT < 120) { part_spawn(PT_BUBBLE, B.DX - 30, FLOOR_Y - 60, frange(-2, 0), frange(-2, -0.5f), 40, 4, C_WHITE); audio_sfx(SFX_WHOOSH, 0.3f); }
+		return;
+	}
+	B.timer++;
+	float x = B.DX, y = FLOOR_Y - B.DY;
+	B.fx = x; B.fy = y - 50;
+	boss_hurt(x - 32, y - 80, 18);   /* duck head */
+	boss_hurt(x + 14, y - 92, 14);   /* the baron on top */
+	boss_hurt(x, y - 34, 30);
+	hz_rect(x - 44, y - 62, 88, 60);
+	hz_circle(x - 32, y - 80, 14);
+	/* bath drain vortex */
+	if (B.DRAINK > 0) {
+		float pull = B.DRAINK * 0.55f * boss_spd();
+		if (P.body.onGround) P.body.x += P.body.x < B.DRAINX ? pull : -pull;
+		hz_rect(B.DRAINX - 12, FLOOR_Y - 6, 24, 6);
+		if ((B.t & 3) == 0) part_spawn(PT_BUBBLE, B.DRAINX + frange(-20, 20), FLOOR_Y - 2, 0, -0.5f, 20, 2, C_WHITE);
+	}
+	switch (B.state) {
+	case Q_IDLE:
+		B.DX = approachf(B.DX, HOMEX + sinf(B.t * 0.02f) * 30, 1.0f);
+		if (B.timer >= boss_cd(40)) { int a = boss_pick(4); boss_set(Q_IDLE + a); }
+		break;
+	case Q_QUACK: {
+		int tele = boss_cd(30);
+		if (B.timer < tele) B.BEAK = 0.3f;
+		if (B.timer >= tele && (B.timer - tele) % boss_cd(34) == 0 && B.count < (boss_expert() ? 3 : 2)) {
+			B.BEAK = 1; audio_sfx(SFX_ROAR, 0.6f); cam_shake(2);
+			int n = 16; int gap = irand(n - 4) + 2;
+			for (int k = 0; k < n; k++) {
+				if (k >= gap && k < gap + 3) continue; /* the way through */
+				float a = PI_F * 0.5f + PI_F * k / (n - 1);
+				Bullet* bl = bullet_spawn(BK_BALL, x - 46, y - 80, cosf(a) * 2.1f * boss_spd(), sinf(a) * 2.1f * boss_spd(), k == gap + 4 ? BF_PARRY : 0);
+				if (bl) { bl->r = 5; bl->color = C_MUSTARD; bl->life = 300; }
+			}
+			part_spawn(PT_RING, x - 46, y - 80, 0, 0, 20, 30, C_MUSTARD);
+			B.count++;
+		}
+		if (B.timer > tele + 3 * boss_cd(34) + 10) boss_set(Q_IDLE);
+	} break;
+	case Q_DUCKLINGS:
+		if (B.timer % 26 == 10 && B.count < 3) {
+			Bullet* bl = bullet_spawn(BK_DUCK, x - 40, y - 40, -1.6f * boss_spd(), -3, BF_GRAVITY | BF_BOUNCE | BF_SHOOTABLE | BF_NOCULL | (B.count == 1 ? BF_PARRY : 0));
+			if (bl) { bl->r = 7; bl->hp = 5; bl->p[2] = 1.0f; bl->life = 500; }
+			B.count++; audio_sfx(SFX_POP, 0.5f);
+		}
+		if (B.timer > 90) boss_set(Q_IDLE);
+		break;
+	case Q_DRAIN:
+		if (B.timer == 1) { B.DRAINX = player_cx() < 150 ? 200 : 110; boss_warn(B.DRAINX - 20, FLOOR_Y - 8, 40, 8, 40); audio_sfx(SFX_BELL, 0.5f); }
+		if (B.timer > 40 && B.timer < 210) B.DRAINK = approachf(B.DRAINK, 1, 0.04f); else B.DRAINK = approachf(B.DRAINK, 0, 0.05f);
+		if (B.timer == 80 || B.timer == 140) throw_soap(B.timer == 140);
+		if (B.timer > 230) boss_set(Q_IDLE);
+		break;
+	case Q_CHARGE: {
+		/* the duck hops across the bath and back: run under it while it is airborne */
+		int tele = boss_cd(40);
+		if (B.timer < tele) { if (B.timer % 5 == 0) part_spawn(PT_SMOKE, x + 30, FLOOR_Y - 4, 1, -0.5f, 20, 4, C_WHITE); B.DX += sinf(B.timer * 0.8f) * 1.0f; break; }
+		if (B.timer == tele) { B.ip[3] = -1; B.DVY = -6.5f; audio_sfx(SFX_SPRING, 0.8f); }
+		float sp = 3.6f * boss_spd();
+		B.DX = clampf(B.DX + B.ip[3] * sp, 60, HOMEX);
+		B.DVY += 0.3f; B.DY -= B.DVY;
+		if (B.DY <= 0) {
+			B.DY = 0; B.DVY = -6.5f; cam_shake(4); audio_sfx(SFX_EXPLODE, 0.5f);
+			part_burst(PT_DUST, x, FLOOR_Y, 6, 2, 4, C_WHITE);
+			if (B.DX < 110 && B.ip[3] < 0) B.ip[3] = 1;
+			else if (B.DX > HOMEX && B.ip[3] > 0) { B.DX = HOMEX; boss_set(Q_IDLE); }
+		}
+	} break;
+	}
+}
+
+static void draw_duck(float x, float y, float defl) {
+	uint32_t yel = col_mix(C_MUSTARD, C_WHITE, boss_flash_mix());
+	float sq = 1 - defl * 0.6f;
+	float waddle = sinf(B.t * 0.15f) * 0.05f;
+	ink_shadow(x, FLOOR_Y, 48);
+	ink_push(); ink_translate(x, y); ink_scale(1 + defl * 0.2f, sq); ink_rotate(waddle);
+	/* tail + body */
+	ink_tri(36, -40, 58, -64, 44, -26, yel, 2);
+	ink_ellipse(0, -32, 48, 32, yel, 2.2f);
+	ink_ellipse(6, -24, 36, 18, col_alpha(C_ORANGE, 0.35f), 0); /* belly shade */
+	ink_ellipse(-8, -46, 22, 9, col_alpha(C_WHITE, 0.45f), 0);  /* shine */
+	/* wing */
+	ink_ellipse(12, -38, 20, 12, col_mix(yel, C_ORANGE, 0.2f), 1.6f);
+	ink_hose(0, -38, 12, -30, 26, -36, 1.2f, col_alpha(C_INK, 0.5f), 0);
+	/* head */
+	ink_circle(-32, -78, 23, yel, 2.2f);
+	ink_ellipse(-40, -86, 7, 4, col_alpha(C_WHITE, 0.6f), 0);
+	float beak = B.BEAK;
+	ink_tri(-52, -78, -74, -76 - beak * 6, -52, -70, C_ORANGE, 1.6f);
+	ink_tri(-52, -72, -72, -68 + beak * 8, -52, -64, C_ORANGE, 1.6f);
+	if (beak > 0.4f) ink_ellipse(-56, -71, 6, beak * 4, C_RED, 0);
+	if (B.dying) { ink_line(-40, -86, -32, -78, 1.6f, C_INK); ink_line(-32, -86, -40, -78, 1.6f, C_INK); }
+	else ink_eye(-36, -84, 5, 6.5f, -1, 0.2f, 0.25f);
+	ink_limb(-28, -92, -18, -96, 2.5f, 2, C_INK, 0); /* angry brow */
+	ink_pop();
+	/* feet paddling */
+	if (y >= FLOOR_Y - 1) for (int k = -1; k <= 1; k += 2) ink_ellipse(x + k * 18 + sinf(B.t * 0.3f + k) * 3, FLOOR_Y - 3, 12, 4, C_ORANGE, 1.3f);
+}
+
+static void draw_p4(void) {
+	float x = B.DX, y = FLOOR_Y - B.DY;
+	if (B.transition && B.transition <= 45) { float k = 1 - B.transition / 45.0f; ink_push(); ink_translate(x, FLOOR_Y); ink_scale(k, k); ink_translate(-x, -FLOOR_Y); }
+	/* drain vortex */
+	if (B.DRAINK > 0.02f) {
+		ink_ellipse(B.DRAINX, FLOOR_Y + 2, 26 * B.DRAINK, 6 * B.DRAINK, col_alpha(C_INK, 0.8f), 0);
+		for (int k = 0; k < 3; k++) { float a = B.t * 0.3f + k * 2.1f; ink_hose(B.DRAINX + cosf(a) * 20, FLOOR_Y + sinf(a) * 4, B.DRAINX, FLOOR_Y - 4, B.DRAINX + cosf(a + 1) * 6, FLOOR_Y + sinf(a + 1) * 2, 1.2f, col_alpha(C_WHITE, 0.8f * B.DRAINK), 0); }
+		ink_dot(B.DRAINX, FLOOR_Y, 3, C_GREY);
+	}
+	draw_duck(x, y, B.DEFL);
+	/* soggy angry baron riding on top */
+	float by = y - 74 - (1 - B.DEFL) * 14 + sinf(B.t * 0.15f) * 1.5f;
+	if (B.dying && B.deathT > 60) { float k = clampf((B.deathT - 60) / 30.0f, 0, 1); by = lerpf(by, FLOOR_Y - 30, k); x += k * 50; }
+	ink_ellipse(x + 14, by + 6, 14, 10, C_RED, 1.6f);
+	for (int k = -1; k <= 1; k++) ink_line(x + 2, by + 6 + k * 4, x + 26, by + 6 + k * 4, 1.4f, C_CREAM);
+	ink_hose(x + 4, by + 2, x - 6, by - 6, x - 2, by - 14 - B.BEAK * 6, 3, HEXC(0xf0c39a), 1.1f);
+	ink_glove(x - 2, by - 16 - B.BEAK * 6, 4.5f, -1.4f);
+	{
+		float cheek = B.P_CHEEK; B.P_CHEEK = 0.3f;
+		int st = B.state; B.state = ST_IDLE;
+		draw_head(x + 14, by - 12, 0.62f, B.dying && B.deathT > 60);
+		B.state = st; B.P_CHEEK = cheek;
+	}
+	/* water drips off the baron */
+	if ((B.t % 20) == 0) part_spawn(PT_INK, x + 14 + frange(-8, 8), by, 0, 0.5f, 20, 1.4f, HEXC(0x9fd3e0));
+	if (B.dying && B.deathT > 90) for (int k = 0; k < 3; k++) { float a = B.t * 0.1f + k * 2.1f; ink_star(x + 14 + cosf(a) * 14, by - 34 + sinf(a) * 4, 3.5f, a, C_MUSTARD, 1); }
+	if (B.transition && B.transition <= 45) ink_pop();
+}
+
 const BossDef BOSS_BUBBLES = {
 	"Baron Bubbles", "The Sudsy Aristocrat", "\"A gentleman never fights... dry!\"", "The Steam Baths",
-	1500, 95, SONG_BOSS1, 0, init, update, draw, draw_bg, NULL, portrait
+	1900, 115, SONG_BOSS1, 0, init, update, draw, draw_bg, NULL, portrait
 };

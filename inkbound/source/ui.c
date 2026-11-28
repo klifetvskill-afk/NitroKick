@@ -176,8 +176,8 @@ void ui_hud_draw_bottom(void) {
 		float k = B.hp / B.maxHp;
 		ink_rect(66, 28, 200, 14, col_alpha(C_INK, 0.3f), 1.2f);
 		gfx_rect(68, 30, 196 * k, 10, k > 0.33f ? C_RED : C_ORANGE);
-		gfx_rect(68 + 196 * 0.333f, 28, 2, 14, C_INK); gfx_rect(68 + 196 * 0.666f, 28, 2, 14, C_INK);
-		snprintf(buf, sizeof(buf), "Phase %d/3", B.phase);
+		for (int k = 1; k < 4; k++) gfx_rect(68 + 196 * k * 0.25f, 28, 2, 14, C_INK);
+		snprintf(buf, sizeof(buf), "Phase %d/4", B.phase);
 		gfx_text(66, 46, 10, C_BROWN, ALIGN_LEFT, buf);
 	} else {
 		gfx_text(12, 10, 13, C_INK, ALIGN_LEFT, g_levelNames[G.levelId]);

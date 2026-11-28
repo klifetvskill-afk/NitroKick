@@ -61,6 +61,8 @@ typedef struct {
 	float stereo;        /* 3D slider * enabled */
 	int quitRequest;
 	char toast[48]; int toastTimer;
+	float flash;         /* white screen flash */
+	float iris;          /* scene transition iris (1 = open) */
 } Game;
 
 extern Game G;

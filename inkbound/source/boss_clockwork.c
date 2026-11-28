@@ -34,6 +34,9 @@ static void init(void) {
 }
 
 static float face_y(void) { return B.y - 90 + sinf(B.t * 0.08f) * 1.5f; }
+static void update_p4(void);
+static void draw_p4(void);
+static void draw(void);
 
 static void gear_out(void) {
 	Bullet* b = bullet_spawn(BK_GEAR, B.x - 40, face_y() + 30, -frange(2.0f, 2.8f) * boss_spd(), -2, BF_GRAVITY | BF_ROLL | BF_BOUNCE | BF_NOCULL);
@@ -43,7 +46,9 @@ static void gear_out(void) {
 
 static void update(void) {
 	B.P_DOOR *= 0.95f; B.P_ARM *= 0.9f;
+	B.fx = B.x; B.fy = face_y() + 20;
 	if (B.intro) return;
+	if (B.phase == 4) { B.P_PENDA *= 0.95f; B.P_STOPK = approachf(B.P_STOPK, 0, 0.1f); g_bulletsFrozen = 0; update_p4(); return; }
 	if (B.dying) {
 		g_bulletsFrozen = 0;
 		B.P_STOPK = approachf(B.P_STOPK, 0, 0.1f);
@@ -164,6 +169,10 @@ static void draw_pendulum(void) {
 }
 
 static void draw(void) {
+	if (B.phase == 4) {
+		if (B.transition > 45) { B.phase = 3; B.transition = 0; ink_push(); ink_translate(frange(-2, 2), frange(-2, 2)); draw(); ink_pop(); B.phase = 4; B.transition = 46; return; }
+		draw_p4(); return;
+	}
 	float x = B.x, fy = face_y();
 	uint32_t wood = col_mix(HEXC(0x7a4b2c), C_WHITE, boss_flash_mix());
 	int dead = B.dying && B.deathT > 60;
@@ -265,7 +274,130 @@ static void portrait(float x, float y, float s) {
 	ink_pop();
 }
 
+/* ================= PHASE 4: Cuckoo Rider ================= */
+enum { Q_IDLE = 20, Q_DIVE, Q_SPRINGS, Q_FEATHERS };
+#define CX q[0]
+#define CY q[1]
+#define FLAP q[2]
+#define TX q[3]
+#define TY q[4]
+#define FALL q[5]
+#define ROT q[6]
+#define PATH q[7]
+
+static void update_p4(void) {
+	if (B.transition) {
+		if (B.transition == 45) { B.CX = B.x; B.CY = face_y(); B.state = Q_IDLE; B.timer = -20; B.PATH = 0; }
+		return;
+	}
+	B.FLAP += 0.35f;
+	if (B.dying) {
+		/* gears fly off, the bird spins and crashes */
+		if (B.deathT < 70) { B.ROT += 0.25f; B.CY += 2.0f; B.CX += 1.0f; if (B.deathT % 6 == 0) part_spawn(PT_DEBRIS, B.CX, B.CY, frange(-3, 3), frange(-4, -1), 60, 5, irand(2) ? C_MUSTARD : C_GREY); }
+		if (B.CY > FLOOR_Y - 26) { B.CY = FLOOR_Y - 26; if (B.FALL == 0) { B.FALL = 1; cam_shake(8); audio_sfx(SFX_EXPLODE, 0.9f); part_burst(PT_SMOKE, B.CX, FLOOR_Y - 10, 12, 2.5f, 8, C_CREAM); for (int k = 0; k < 6; k++) part_spawn(PT_DEBRIS, B.CX, FLOOR_Y - 20, frange(-4, 4), frange(-6, -2), 70, 6, C_MUSTARD); } B.ROT = approachf(B.ROT, 0.6f, 0.1f); }
+		if (B.deathT % 20 == 0 && B.deathT > 90) audio_sfx(SFX_SPRING, 0.5f);
+		return;
+	}
+	B.timer++;
+	B.fx = B.CX; B.fy = B.CY;
+	boss_hurt(B.CX, B.CY, 30);
+	boss_hurt(B.CX, B.CY - 50, 14);
+	hz_circle(B.CX, B.CY, 24);
+	switch (B.state) {
+	case Q_IDLE:
+		/* figure-eight flight over the clock room */
+		B.PATH += 0.012f * boss_spd();
+		B.CX = lerpf(B.CX, 210 + sinf(B.PATH) * 140, 0.06f);
+		B.CY = lerpf(B.CY, 80 + sinf(B.PATH * 2) * 34, 0.06f);
+		B.ROT = lerpf(B.ROT, cosf(B.PATH) * 0.15f, 0.1f);
+		if (B.timer >= boss_cd(44)) { int a = boss_pick(3); boss_set(Q_IDLE + a); }
+		break;
+	case Q_DIVE: {
+		int tele = boss_cd(38);
+		if (B.timer < tele) {
+			B.TX = player_cx(); B.TY = FLOOR_Y - 14;
+			B.CY = lerpf(B.CY, 50, 0.05f);
+			if (B.timer == 1) audio_sfx(SFX_BELL, 0.6f);
+		} else if (B.timer < tele + 26) {
+			float dx = B.TX - B.CX, dy = B.TY - B.CY, l = sqrtf(dx * dx + dy * dy) + 0.1f;
+			float sp = 8.0f * boss_spd();
+			if (l > sp) { B.CX += dx / l * sp; B.CY += dy / l * sp; }
+			B.ROT = atan2f(dy, dx) * 0.3f;
+			if (B.timer == tele) audio_sfx(SFX_WHOOSH, 1);
+			if (l < 12 && B.count == 0) { B.count = 1; cam_shake(5); part_burst(PT_DUST, B.CX, FLOOR_Y, 10, 3, 5, C_SEPIA); audio_sfx(SFX_EXPLODE, 0.6f);
+				for (int k = -1; k <= 1; k += 2) { Bullet* bl = bullet_spawn(BK_GEAR, B.CX, FLOOR_Y - 12, k * 2.6f * boss_spd(), -2, BF_GRAVITY | BF_ROLL | BF_BOUNCE | BF_NOCULL); if (bl) { bl->r = 10; bl->p[2] = 0.4f; bl->life = 300; } } }
+		} else { B.CY = lerpf(B.CY, 80, 0.06f); B.ROT *= 0.9f; }
+		if (B.timer > tele + 70) { boss_set(Q_IDLE); if (boss_expert() && irand(2)) boss_set(Q_DIVE); }
+	} break;
+	case Q_SPRINGS:
+		B.PATH += 0.012f; B.CX = lerpf(B.CX, 210 + sinf(B.PATH) * 140, 0.06f); B.CY = lerpf(B.CY, 70, 0.05f);
+		if (B.timer % boss_cd(22) == 0 && B.count < 4) {
+			Bullet* bl = bullet_spawn(BK_SPRING, B.CX, B.CY + 16, frange(-1.5f, 1.5f), 1, BF_GRAVITY | BF_BOUNCE | BF_NOCULL | (B.count == 2 ? BF_PARRY : 0));
+			if (bl) { bl->r = 7; bl->p[2] = 0.98f; bl->life = 330; bl->vrot = 0.1f; }
+			B.count++; audio_sfx(SFX_SPRING, 0.5f);
+		}
+		if (B.timer > 110) boss_set(Q_IDLE);
+		break;
+	case Q_FEATHERS:
+		B.CY = lerpf(B.CY, 70, 0.05f);
+		if (B.timer == 25 || B.timer == 55 || (boss_expert() && B.timer == 85)) {
+			int n = (int)diff_mul(9, 11, 13);
+			float off = frand() * 0.3f;
+			for (int k = 0; k < n; k++) {
+				float a = PI_F * 0.12f + PI_F * 0.76f * k / (n - 1) + off;
+				Bullet* bl = bullet_spawn(BK_NEEDLE, B.CX, B.CY, cosf(a) * 2.7f * boss_spd(), sinf(a) * 2.7f * boss_spd(), k == n / 2 ? BF_PARRY : 0);
+				if (bl) { bl->r = 4; bl->color = C_GREY; }
+			}
+			audio_sfx(SFX_SPREAD, 0.7f);
+		}
+		if (B.timer > 110) boss_set(Q_IDLE);
+		break;
+	}
+}
+
+static void draw_p4(void) {
+	float x = B.CX, y = B.CY;
+	float k = B.transition ? 1 - B.transition / 45.0f : 1;
+	/* dive telegraph: dotted aim line */
+	if (B.state == Q_DIVE && B.timer < boss_cd(38) && !B.dying)
+		for (int s = 1; s < 14; s++) { float t = s / 14.0f; ink_dot(lerpf(x, B.TX, t), lerpf(y, B.TY, t), 2, col_alpha(C_RED, (B.timer / 4) % 2 ? 0.9f : 0.4f)); }
+	ink_push(); ink_translate(x, y); ink_scale(1.3f * k * (player_cx() < x ? 1 : -1), 1.3f * k); ink_rotate(B.ROT);
+	uint32_t wood = col_mix(HEXC(0xa2876a), C_WHITE, boss_flash_mix());
+	float flap = B.dying && B.FALL ? 0 : sinf(B.FLAP) * 14;
+	/* far wing */
+	ink_tri(4, -6, 30, -30 - flap, 30, -2, col_mix(wood, C_INK, 0.25f), 1.6f);
+	/* pendulum tail */
+	ink_limb(22, 6, 40 + sinf(B.t * 0.1f) * 4, 26, 3, 3, C_MUSTARD, 1);
+	ink_circle(40 + sinf(B.t * 0.1f) * 4, 28, 5, C_MUSTARD, 1.2f);
+	/* body */
+	ink_ellipse(0, 0, 28, 20, wood, 2.2f);
+	for (int i = -1; i <= 1; i++) ink_hose(-14 + i * 8, -10, -10 + i * 8, 0, -14 + i * 8, 10, 1.0f, col_alpha(C_INK, 0.4f), 0);
+	ink_gear(6, 6, 7, 8, B.t * 0.15f, C_MUSTARD);
+	/* head with beak and goofy eye */
+	ink_circle(-26, -12, 14, wood, 2);
+	ink_tri(-38, -14, -54, -10 + sinf(B.t * 0.2f) * 3, -38, -6, C_MUSTARD, 1.5f);
+	if (B.dying) { ink_line(-30, -18, -24, -12, 1.4f, C_INK); ink_line(-24, -18, -30, -12, 1.4f, C_INK); }
+	else ink_eye(-28, -16, 4.5f, 5, -1, 0.3f, 0);
+	ink_tri(-26, -26, -20, -34, -16, -24, C_RED, 1.2f); /* crest */
+	/* near wing */
+	ink_tri(-4, -4, 22, -34 - flap, 26, 0, wood, 1.8f);
+	ink_line(4, -8, 20, -26 - flap * 0.8f, 1, col_alpha(C_INK, 0.5f));
+	/* legs gripping nothing */
+	ink_limb(-6, 18, -10, 28, 2, 2, C_INK, 0); ink_limb(6, 18, 4, 28, 2, 2, C_INK, 0);
+	/* the professor riding on top */
+	ink_rect(-2, -34, 16, 16, HEXC(0x7a4b2c), 1.5f);
+	ink_circle(6, -42, 9, HEXC(0x7a4b2c), 1.6f);
+	ink_circle(6, -42, 6.5f, C_CREAM, 1);
+	for (int i = 0; i < 5; i++) { float a = PI_F + PI_F * i / 4; ink_circle(6 + cosf(a) * 10, -44 + sinf(a) * 8, 4, C_WHITE, 1); }
+	ink_circle(3, -43, 3, C_MUSTARD, 1); ink_circle(9, -43, 3, C_MUSTARD, 1);
+	ink_dot(3, -43, 1.2f, C_INK); ink_dot(9, -43, 1.2f, C_INK);
+	ink_hose(-2, -30, -12, -40, -8, -50, 2, C_INK, 0);
+	ink_glove(-8, -51, 3.5f, -1.2f);
+	ink_pop();
+	if (B.dying && B.FALL) for (int i = 0; i < 3; i++) { float a = B.t * 0.1f + i * 2.1f; ink_star(x + cosf(a) * 20, y - 54 + sinf(a) * 5, 3.5f, a, C_MUSTARD, 1); }
+}
+
 const BossDef BOSS_CLOCKWORK = {
 	"Professor Clockwork", "The Mad Horologist", "\"Your time... is UP!\"", "The Clock Tower",
-	1750, 105, SONG_BOSS3, 0, init, update, draw, draw_bg, draw_fg, portrait
+	2150, 125, SONG_BOSS3, 0, init, update, draw, draw_bg, draw_fg, portrait
 };

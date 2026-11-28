@@ -421,6 +421,7 @@ void bullet_draw_one(const Bullet* b) {
 		ink_tri(-6, -3, 7, 0, -6, 3, parry ? C_PINK : C_GREEN, 1.0f); break;
 	case BK_CARD:
 		ink_rotate(b->rot);
+		if (b->r > 6) { float cs = b->r / 6.0f; ink_scale(cs, cs); }
 		ink_rect(-4.5f, -6.5f, 9, 13, col_alpha(parry ? C_PINK : C_WHITE, fake), 1.1f);
 		if (!parry) { ink_dot(0, 0, 2, col_alpha((b->t / 30) % 2 ? C_RED : C_INK, fake)); }
 		break;

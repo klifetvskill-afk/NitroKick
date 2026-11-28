@@ -36,6 +36,9 @@ static void init(void) {
 }
 
 static float copy_x(int i) { return i == 0 ? B.P_C0 : (i == 1 ? B.P_C1 : B.P_C2); }
+static void update_p4(void);
+static void draw_p4(void);
+static void draw(void);
 
 static void throw_cards(float x, float y, int fake) {
 	int n = fake ? 3 : (int)diff_mul(3, 5, 6);
@@ -49,7 +52,9 @@ static void throw_cards(float x, float y, int fake) {
 }
 
 static void update(void) {
+	B.fx = B.x; B.fy = B.y - 20;
 	if (B.intro) return;
+	if (B.phase == 4) { update_p4(); return; }
 	if (B.dying) {
 		B.P_BOW = approachf(B.P_BOW, 1, 0.03f);
 		if (B.deathT > 70) B.P_HATY = approachf(B.P_HATY, 1, 0.02f);
@@ -199,6 +204,10 @@ static void draw_magician(float x, float y, float alpha, int real, float bow) {
 }
 
 static void draw(void) {
+	if (B.phase == 4) {
+		if (B.transition > 45) { B.phase = 3; B.transition = 0; ink_push(); ink_translate(frange(-2, 2), frange(-2, 2)); draw(); ink_pop(); B.phase = 4; B.transition = 46; return; }
+		draw_p4(); return;
+	}
 	if (B.dying) {
 		float k = B.P_HATY;
 		if (k < 0.95f) draw_magician(B.x, B.y + k * 40, 1 - k, 1, B.P_BOW);
@@ -265,7 +274,136 @@ static void portrait(float x, float y, float s) {
 	ink_pop();
 }
 
+/* ================= PHASE 4: The Final Trick ================= */
+enum { Q_IDLE = 20, Q_SPIRAL, Q_SAWS, Q_BEAM, Q_DOVES };
+#define FCX 230.0f
+#define FCY 82.0f
+#define BEAMX q[0]
+#define BEAMK q[1]
+#define HAND q[2]
+#define CRACK q[3]
+#define SPIRAL q[4]
+#define APPEAR q[5]
+
+static void update_p4(void) {
+	if (B.transition) {
+		if (B.transition == 45) { B.state = Q_IDLE; B.timer = -30; B.APPEAR = 0; B.BEAMK = 0; }
+		return;
+	}
+	B.APPEAR = approachf(B.APPEAR, 1, 0.025f);
+	B.SPIRAL += 0.05f;
+	if (B.dying) {
+		B.CRACK = approachf(B.CRACK, 1, 0.012f);
+		B.BEAMK = 0;
+		if (B.deathT > 90 && B.deathT % 5 == 0 && B.deathT < 150) part_spawn(PT_DEBRIS, FCX + frange(-60, 60), FCY + frange(-50, 50), frange(-1, 1), frange(0, 2), 80, 7, irand(2) ? HEXC(0xbfe1ea) : C_CREAM);
+		if (B.deathT == 150) { part_burst(PT_CONFETTI, FCX, FCY, 40, 4, 4, C_PINK); audio_sfx(SFX_MAGIC, 1); }
+		return;
+	}
+	B.timer++;
+	float fy = FCY + sinf(B.t * 0.03f) * 6;
+	B.fx = FCX; B.fy = fy;
+	boss_hurt(FCX, fy, 36);
+	/* the beam */
+	if (B.BEAMK > 0.5f) hz_rect(B.BEAMX - 11, fy, 22, FLOOR_Y - fy);
+	switch (B.state) {
+	case Q_IDLE:
+		if (B.timer >= boss_cd(36)) { int a = boss_pick(4); boss_set(Q_IDLE + a); }
+		break;
+	case Q_SPIRAL:
+		if (B.timer > 20 && B.timer < 150 && B.timer % 6 == 0) {
+			for (int arm = 0; arm < 3; arm++) {
+				float a = B.timer * 0.07f * (B.ip[0] ? 1 : -1) + arm * TAU_F / 3;
+				Bullet* bl = bullet_spawn(BK_CARD, FCX, fy, cosf(a) * 2.0f * boss_spd(), sinf(a) * 2.0f * boss_spd(), (B.count % 10 == 9) ? BF_PARRY : 0);
+				if (bl) { bl->r = 5; bl->vrot = 0.25f; }
+				B.count++;
+			}
+		}
+		if (B.timer == 1) B.ip[0] = irand(2);
+		if (B.timer > 170) boss_set(Q_IDLE);
+		break;
+	case Q_SAWS:
+		/* giant spinning card-saws roll along the stage */
+		if (B.timer % boss_cd(42) == 10 && B.count < 3) {
+			int fromLeft = B.count == 1;
+			Bullet* bl = bullet_spawn(BK_CARD, fromLeft ? -20 : TOP_W + 20, FLOOR_Y - 13, (fromLeft ? 2.8f : -2.8f) * boss_spd(), 0, BF_NOCULL);
+			if (bl) { bl->r = 12; bl->vrot = fromLeft ? 0.35f : -0.35f; bl->life = 260; bl->p[3] = 1; }
+			boss_warn(fromLeft ? 0 : TOP_W - 30, FLOOR_Y - 26, 30, 26, 20);
+			B.count++; audio_sfx(SFX_WHOOSH, 0.6f);
+		}
+		if (B.timer > 150) boss_set(Q_IDLE);
+		break;
+	case Q_BEAM: {
+		/* hypnotic beam from the eyes slowly follows the player */
+		int tele = boss_cd(40);
+		if (B.timer == 1) { B.BEAMX = player_cx(); audio_sfx(SFX_MAGIC, 0.7f); }
+		if (B.timer < tele) { B.BEAMK = 0.3f; B.BEAMX = lerpf(B.BEAMX, player_cx(), 0.05f); }
+		else if (B.timer < tele + 110) { B.BEAMK = 1; B.BEAMX = approachf(B.BEAMX, player_cx(), 1.05f * boss_spd()); if (B.timer % 10 == 0) audio_sfx(SFX_TICK, 0.3f); }
+		else B.BEAMK = 0;
+		if (B.timer == tele + 40) { Bullet* bl = bullet_aimed(BK_STAR, FCX, fy, 2.0f, BF_PARRY); if (bl) bl->r = 6; }
+		if (B.timer > tele + 120) boss_set(Q_IDLE);
+	} break;
+	case Q_DOVES:
+		B.HAND = sinf(B.timer * 0.1f);
+		if (B.timer % 14 == 5 && B.count < (int)diff_mul(4, 5, 7)) {
+			int fromLeft = B.count & 1;
+			float y = FLOOR_Y - 18 - irand(3) * 34;
+			Bullet* bl = bullet_spawn(BK_DOVE, fromLeft ? -10 : TOP_W + 10, y, (fromLeft ? 2.6f : -2.6f) * boss_spd(), 0, (B.count == 3) ? BF_PARRY : 0);
+			if (bl) bl->r = 6;
+			B.count++; audio_sfx(SFX_WHOOSH, 0.3f);
+		}
+		if (B.timer > 110) boss_set(Q_IDLE);
+		break;
+	}
+}
+
+static void draw_p4(void) {
+	float a = B.transition ? 1 - B.transition / 45.0f : B.APPEAR;
+	float fy = FCY + sinf(B.t * 0.03f) * 6;
+	float crack = B.CRACK;
+	float fl = boss_flash_mix();
+	/* beam (behind the face) */
+	if (B.BEAMK > 0.01f && !B.dying) {
+		if (B.BEAMK < 0.5f) { ink_line(B.BEAMX, fy, B.BEAMX, FLOOR_Y, 1.2f, col_alpha(C_PINK, (B.timer / 4) % 2 ? 0.9f : 0.3f)); }
+		else {
+			gfx_tri3(FCX - 10, fy, col_alpha(C_PINK, 0.8f), B.BEAMX - 13, FLOOR_Y, col_alpha(C_PINK, 0.5f), B.BEAMX + 13, FLOOR_Y, col_alpha(C_PINK, 0.5f));
+			gfx_tri3(FCX + 10, fy, col_alpha(C_PINK, 0.8f), FCX - 10, fy, col_alpha(C_PINK, 0.8f), B.BEAMX + 13, FLOOR_Y, col_alpha(C_PINK, 0.5f));
+			for (int k = 0; k < 4; k++) ink_ring(B.BEAMX, FLOOR_Y - fmodf(B.t * 3 + k * 30, 120), 10, 1.2f, col_alpha(C_WHITE, 0.6f));
+		}
+	}
+	ink_push(); ink_translate(FCX, fy); ink_scale(a, a);
+	/* giant top hat */
+	ink_rect(-58, -64, 116, 12, C_INK, 2);
+	ink_rect(-40, -132, 80, 70, C_INK, 2);
+	ink_rect(-40, -80, 80, 12, C_PURPLE, 1.5f);
+	ink_ellipse(24, -120, 6, 10, col_alpha(C_WHITE, 0.2f), 0);
+	/* face */
+	uint32_t skin = col_mix(HEXC(0xe8d6c0), C_WHITE, fl);
+	ink_ellipse(0, 0, 58, 64, skin, 2.6f);
+	ink_ellipse(-34, 18, 12, 8, col_alpha(C_PINK, 0.35f), 0); ink_ellipse(34, 18, 12, 8, col_alpha(C_PINK, 0.35f), 0);
+	/* hypnotic spiral eyes */
+	for (int e = -1; e <= 1; e += 2) {
+		ink_circle(e * 22, -12, 15, C_WHITE, 2);
+		for (int k = 0; k < 18; k++) { float t = k / 18.0f, ang = B.SPIRAL * 6 * e + t * 12; ink_dot(e * 22 + cosf(ang) * t * 13, -12 + sinf(ang) * t * 13, 1.6f, k % 2 ? C_PINK : C_INK); }
+	}
+	ink_limb(-40, -34, -10, -28, 4, 3, C_INK, 0); ink_limb(10, -28, 40, -34, 3, 4, C_INK, 0);
+	/* curly moustache & grin */
+	ink_hose(0, 22, -20, 14, -38, 26, 5, C_INK, 0); ink_hose(0, 22, 20, 14, 38, 26, 5, C_INK, 0);
+	ink_circle(-38, 22, 4, C_INK, 0); ink_circle(38, 22, 4, C_INK, 0);
+	ink_ellipse(0, 40, 22, 10 + (B.state == Q_SPIRAL ? 4 : 0), C_RED, 1.6f);
+	for (int k = 0; k < 6; k++) ink_rect(-18 + k * 6, 31, 5, 6, C_CREAM, 0.6f);
+	/* mirror cracks on death */
+	if (crack > 0.05f) {
+		for (int k = 0; k < 6; k++) { float an = k * 1.05f + 0.3f, l = 70 * crack; ink_line(0, 0, cosf(an) * l, sinf(an) * l, 2, C_INK); ink_line(cosf(an) * l * 0.5f, sinf(an) * l * 0.5f, cosf(an + 0.4f) * l * 0.7f, sinf(an + 0.4f) * l * 0.7f, 1.2f, C_INK); }
+	}
+	ink_pop();
+	/* gloved hands conducting the show */
+	float h = sinf(B.t * 0.05f) * 8 + B.HAND * 12;
+	ink_glove(FCX - 100 * a, fy + 40 + h, 13 * a, 0.3f);
+	ink_glove(FCX + 100 * a, fy + 40 - h, 13 * a, PI_F - 0.3f);
+	if (B.dying && B.deathT >= 150) { ink_title_card(FCX - 36, FLOOR_Y - 60, 72, 24); ink_text(FCX, FLOOR_Y - 54, 12, C_RED, ALIGN_CENTER, "TA-DA!"); }
+}
+
 const BossDef BOSS_ILLUSIONIST = {
 	"The Grand Illusionist", "Master of Mirage", "\"Now you see me... now you're DONE!\"", "The Big Top",
-	2000, 120, SONG_BOSS5, 0, init, update, draw, draw_bg, NULL, portrait
+	2450, 140, SONG_BOSS5, 0, init, update, draw, draw_bg, NULL, portrait
 };

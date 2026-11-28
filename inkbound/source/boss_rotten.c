@@ -35,10 +35,15 @@ static void init(void) {
 
 static float head_x(void) { return B.x; }
 static float head_y(void) { return lerpf(FLOOR_Y - 78, FLOOR_Y - 150, B.P_RISE) + sinf(B.t * 0.04f) * 2; }
+static void update_p4(void);
+static void draw_p4(void);
+static void draw(void);
 
 static void update(void) {
 	B.P_MOUTH *= 0.9f;
+	B.fx = head_x(); B.fy = head_y();
 	if (B.intro) return;
+	if (B.phase == 4) { update_p4(); return; }
 	if (B.dying) {
 		B.P_WILT = approachf(B.P_WILT, 1, 0.012f);
 		B.P_CROWNX = approachf(B.P_CROWNX, 140, 1.5f);
@@ -169,6 +174,10 @@ static void draw_crown(float x, float y, float rot) {
 }
 
 static void draw(void) {
+	if (B.phase == 4) {
+		if (B.transition > 45) { B.phase = 3; B.transition = 0; ink_push(); ink_translate(frange(-2, 2), frange(-2, 2)); draw(); ink_pop(); B.phase = 4; B.transition = 46; return; }
+		draw_p4(); return;
+	}
 	float hx = head_x(), hy = head_y();
 	float wilt = B.P_WILT;
 	uint32_t skin = col_mix(col_mix(HEXC(0xc9862f), HEXC(0x6b5a2a), wilt), C_WHITE, boss_flash_mix());
@@ -275,7 +284,139 @@ static void portrait(float x, float y, float s) {
 	draw_crown(x + 2 * s, y - 22 * s, -0.25f);
 }
 
+/* ================= PHASE 4: The Rotten Bloom ================= */
+enum { Q_IDLE = 20, Q_PETALS, Q_GATLING, Q_THORNS, Q_POLLEN };
+#define FX0 300.0f
+#define FY0 (FLOOR_Y - 120)
+#define SPIN q[0]
+#define GROW q[1]
+#define AIM q[2]
+#define WILT4 q[3]
+#define TWAVE q[4]   /* thorn wave front x */
+#define TGAP q[5]
+#define PETALS q[6]  /* petals still attached (death) */
+
+static void update_p4(void) {
+	if (B.transition) {
+		if (B.transition == 45) { B.GROW = 0; B.state = Q_IDLE; B.timer = -30; B.TWAVE = -100; B.PETALS = 12; }
+		return;
+	}
+	B.GROW = approachf(B.GROW, 1, 0.03f);
+	B.SPIN += 0.01f;
+	if (B.dying) {
+		B.WILT4 = approachf(B.WILT4, 1, 0.01f);
+		if (B.deathT % 10 == 0 && B.PETALS > 0) { B.PETALS -= 1; part_spawn(PT_LEAF, FX0 + frange(-40, 40), FY0 + frange(-30, 30), frange(-1, 1), 0.5f, 140, 8, irand(2) ? HEXC(0x8a5a8a) : C_MUSTARD); }
+		if (B.deathT > 40) B.P_CROWNX = approachf(B.P_CROWNX, 160, 1.6f);
+		return;
+	}
+	B.timer++;
+	float fx = FX0 + sinf(B.t * 0.02f) * 8, fy = FY0 + sinf(B.t * 0.03f) * 4;
+	B.fx = fx; B.fy = fy;
+	boss_hurt(fx, fy, 26);
+	hz_circle(fx, fy, 20);
+	hz_rect(FX0 - 8, fy + 30, 16, FLOOR_Y - fy - 30);
+	/* rolling thorn wave with one safe gap */
+	if (B.TWAVE > -60) {
+		B.TWAVE += 3.2f * boss_spd();
+		for (int k = 0; k < 6; k++) {
+			float x = B.TWAVE - k * 18;
+			if (x < 0 || x > 260 || fabsf(x - B.TGAP) < 22) continue;
+			hz_rect(x - 8, FLOOR_Y - 26, 16, 26);
+		}
+		if (B.TWAVE > 380) B.TWAVE = -100;
+	}
+	switch (B.state) {
+	case Q_IDLE:
+		if (B.timer >= boss_cd(38)) { int a = boss_pick(4); boss_set(Q_IDLE + a); }
+		break;
+	case Q_PETALS:
+		/* razor petals fly out and curve back like boomerangs */
+		if (B.timer % boss_cd(22) == 10 && B.count < 3) {
+			float a = PI_F + frange(-0.5f, 0.5f);
+			Bullet* bl = bullet_spawn(BK_THORN, fx, fy, cosf(a) * 4.6f * boss_spd(), sinf(a) * 4.6f * boss_spd() + 1.0f, BF_NOCULL | (B.count == 1 ? BF_PARRY : 0));
+			if (bl) { bl->r = 7; bl->ax = 0.075f * boss_spd(); bl->ay = 0.0f; bl->life = 170; bl->color = HEXC(0x8a5a8a); }
+			B.count++; audio_sfx(SFX_WHOOSH, 0.6f);
+		}
+		if (B.timer > 120) boss_set(Q_IDLE);
+		break;
+	case Q_GATLING: {
+		/* a stream of seeds sweeps from the sky down across the garden floor */
+		int tele = boss_cd(30);
+		if (B.timer < tele) { B.AIM = PI_F + 0.6f; B.P_MOUTH = 0.5f; break; }
+		B.P_MOUTH = 1;
+		B.AIM -= 0.011f * boss_spd();
+		if (B.timer % 7 == 0) {
+			Bullet* bl = bullet_spawn(BK_SEED, fx - 10, fy + 8, cosf(B.AIM) * 4.2f, sinf(B.AIM) * 4.2f, (B.count % 12 == 11) ? BF_PARRY : 0);
+			if (bl) bl->r = 4;
+			B.count++;
+			if ((B.count & 3) == 0) audio_sfx(SFX_SHOT, 0.3f);
+		}
+		if (B.AIM < PI_F - 0.8f) boss_set(Q_IDLE);
+	} break;
+	case Q_THORNS:
+		if (B.timer == 1) { B.TGAP = frange(60, 220); boss_warn(B.TGAP - 22, FLOOR_Y - 30, 44, 30, 40); audio_sfx(SFX_ROAR, 0.5f); }
+		if (B.timer == 40) { B.TWAVE = 0; audio_sfx(SFX_EXPLODE, 0.5f); }
+		if (B.timer > 140) boss_set(Q_IDLE);
+		break;
+	case Q_POLLEN:
+		if (B.timer % 16 == 0 && B.count < 6) {
+			Bullet* bl = bullet_spawn(BK_SPORE, fx + frange(-30, 30), fy - 20, frange(-1.6f, -0.4f), frange(-1.2f, 0.4f), BF_SHOOTABLE | (B.count == 3 ? BF_PARRY : 0));
+			if (bl) { bl->r = 5; bl->p[0] = 11; bl->hp = 4; bl->life = 300; bl->ay = 0.006f; }
+			B.count++;
+		}
+		if (B.timer > 110) boss_set(Q_IDLE);
+		break;
+	}
+}
+
+static void draw_p4(void) {
+	float g = B.transition ? 1 - B.transition / 45.0f : B.GROW;
+	float fx = FX0 + sinf(B.t * 0.02f) * 8, fy = FY0 + sinf(B.t * 0.03f) * 4;
+	float wilt = B.WILT4;
+	fy += wilt * 60;
+	/* stem with leaves */
+	float topY = lerpf(FLOOR_Y, fy + 24, g);
+	ink_hose(FX0, FLOOR_Y + 4, FX0 + 20 * sinf(B.t * 0.02f), (FLOOR_Y + topY) * 0.5f, fx, topY, 12, HEXC(0x4f6b2e), 2);
+	for (int k = 0; k < 3; k++) {
+		float ly = lerpf(FLOOR_Y - 10, topY, 0.25f + k * 0.25f), s = k % 2 ? 1.0f : -1.0f;
+		ink_push(); ink_translate(FX0 + s * 6, ly); ink_rotate(s * (0.5f + sinf(B.t * 0.04f + k) * 0.15f) + wilt * s);
+		ink_ellipse(s * 20, 0, 20, 8, HEXC(0x5e7a3a), 1.6f); ink_line(0, 0, s * 36, 0, 1, col_alpha(C_INK, 0.5f));
+		ink_pop();
+	}
+	/* thorn wave */
+	if (B.TWAVE > -60) for (int k = 0; k < 6; k++) {
+		float x = B.TWAVE - k * 18;
+		if (x < 0 || x > 260 || fabsf(x - B.TGAP) < 22) continue;
+		ink_tri(x - 9, FLOOR_Y, x, FLOOR_Y - 28, x + 9, FLOOR_Y, C_BROWN, 1.5f);
+		ink_tri(x - 4, FLOOR_Y, x + 5, FLOOR_Y - 16, x + 12, FLOOR_Y, HEXC(0x5a3a1a), 1.2f);
+	}
+	if (g < 0.2f) return;
+	ink_push(); ink_translate(fx, fy); ink_scale(g, g);
+	/* rotting petals */
+	int np = B.dying ? (int)B.PETALS : 12;
+	for (int k = 0; k < np; k++) {
+		float a = TAU_F * k / 12 + B.SPIN;
+		ink_push(); ink_rotate(a);
+		ink_ellipse(40, 0, 20, 9, k % 2 ? HEXC(0x8a5a8a) : HEXC(0x9a6a3a), 1.6f);
+		ink_dot(48, 2, 2.5f, col_alpha(HEXC(0x4a3a1a), 0.6f));
+		ink_pop();
+	}
+	uint32_t face = col_mix(HEXC(0xc9862f), C_WHITE, boss_flash_mix());
+	ink_circle(0, 0, 28, HEXC(0x5a3a1a), 2);
+	for (int k = 0; k < 14; k++) { float a = TAU_F * k / 14; ink_dot(cosf(a) * 23, sinf(a) * 23, 2, HEXC(0x3a2410)); }
+	ink_circle(0, 2, 20, face, 1.5f);
+	float lx = clampf((player_cx() - fx) / 150, -1, 1);
+	ink_eye(-7, -2, 4.5f, 5.5f, lx, 0.3f, 0.35f + wilt * 0.6f);
+	ink_eye(7, -2, 4.5f, 5.5f, lx, 0.3f, 0.35f + wilt * 0.6f);
+	ink_limb(-13, -10, -3, -7, 2.5f, 2, C_INK, 0); ink_limb(3, -7, 13, -10, 2, 2.5f, C_INK, 0);
+	ink_ellipse(0, 11, 8, 2 + B.P_MOUTH * 5, C_INK, 0);
+	ink_ellipse(4, 15 + B.P_MOUTH * 3, 2, 3, col_alpha(HEXC(0x9bb04a), 0.8f), 0);
+	ink_pop();
+	if (!B.dying || B.deathT < 40) draw_crown(fx + 2, fy - 22 * g, -0.2f);
+	else draw_crown(fx - B.P_CROWNX, FLOOR_Y - 8, -B.P_CROWNX * 0.08f);
+}
+
 const BossDef BOSS_ROTTEN = {
 	"The Rotten King", "Monarch of the Compost Heap", "\"Bow before your... *yawn*... king.\"", "The Overgrown Garden",
-	1850, 110, SONG_BOSS4, 0, init, update, draw, draw_bg, NULL, portrait
+	2250, 130, SONG_BOSS4, 0, init, update, draw, draw_bg, NULL, portrait
 };

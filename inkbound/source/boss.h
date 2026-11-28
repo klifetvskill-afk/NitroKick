@@ -24,8 +24,10 @@ typedef struct {
 	int intro;          /* >0 during the intro */
 	int transition;     /* >0 during a phase change */
 	int dying, deathT;
-	float p[16];
+	float fx, fy;       /* visual centre (for transformation effects) */
+	float p[24];
 	int ip[8];
+	float q[16];        /* phase 4 state */
 } Boss;
 
 typedef struct {

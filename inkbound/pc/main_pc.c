@@ -164,7 +164,9 @@ static void shots(void) {
 		advance(250); snprintf(n, sizeof(n), "boss%d_p1", b + 1); shot(n, b == 0);
 		B.hp = B.maxHp * 0.6f; boss_damage(1, 0, 0); advance(220); snprintf(n, sizeof(n), "boss%d_p2", b + 1); shot(n, 0);
 		B.hp = B.maxHp * 0.3f; boss_damage(1, 0, 0); advance(240); snprintf(n, sizeof(n), "boss%d_p3", b + 1); shot(n, b == 4);
-		B.hp = 1; boss_damage(5, 0, 0); advance(120); snprintf(n, sizeof(n), "boss%d_ko", b + 1); shot(n, 0);
+		B.hp = B.maxHp * 0.2f; boss_damage(1, 0, 0); advance(60); snprintf(n, sizeof(n), "boss%d_p4t", b + 1); shot(n, 0);
+		advance(260); snprintf(n, sizeof(n), "boss%d_p4", b + 1); shot(n, 0);
+		B.hp = 1; boss_damage(5, 0, 0); advance(140); snprintf(n, sizeof(n), "boss%d_ko", b + 1); shot(n, 0);
 	}
 	for (int l = 0; l < 3; l++) {
 		char n[32];
