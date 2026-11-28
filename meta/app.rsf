@@ -15,7 +15,7 @@ Option:
   FreeProductCode         : true
   MediaFootPadding        : false
   EnableCrypt             : false
-  EnableCompress          : true
+  EnableCompress          : false
 
 AccessControlInfo:
   CoreVersion                   : 2
@@ -33,15 +33,13 @@ AccessControlInfo:
   IoAccessControl:
 
   IORegisterMapping:
-   - 1ff00000-1ff7ffff   # DSP memory
   MemoryMapping:
-   - 1f000000-1f5fffff:r # VRAM
 
   SystemMode                    : 64MB
-  SystemModeExt                 : 124MB
-  CpuSpeed                      : 804MHz
-  EnableL2Cache                 : true
-  CanAccessCore2                : true
+  SystemModeExt                 : Legacy
+  CpuSpeed                      : 268MHz
+  EnableL2Cache                 : false
+  CanAccessCore2                : false
 
   IdealProcessor                : 0
   AffinityMask                  : 1
@@ -205,7 +203,7 @@ AccessControlInfo:
 SystemControlInfo:
   SaveDataSize: 0KB
   RemasterVersion: 0
-  StackSize: 0x40000
+  StackSize: 0x20000
   Dependency:
     ac: 0x0004013000002402
     am: 0x0004013000001502
