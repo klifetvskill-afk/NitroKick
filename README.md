@@ -4,6 +4,8 @@
 
 ![Screenshots](meta/screenshots.png)
 
+> **Neu: [NeonDash](neondash/README.md)**, ein 3D-Endlos-Runner für den 3DS: drei Gleise, springen, rutschen, Münzen und Power-ups. Installation ebenfalls per QR-Code, siehe [neondash/README.md](neondash/README.md).
+
 ## Features
 - **3D-Grafik** (citro3d) in Seitenansicht: Fahren, Springen, Flips, Boost, Fliegen, Fahren an Wänden und Decke
 - **Spielerzahl einstellbar:** 1 gegen 1, 2 gegen 2 oder 3 gegen 3 (Mitspieler und Gegner sind Bots)

@@ -38,12 +38,20 @@ jobs:
           make cia
           ls -la NitroKick.*
 
+      - name: NeonDash bauen (.3dsx und .cia)
+        run: |
+          make -C neondash -j"$(nproc)"
+          make -C neondash cia
+          ls -la neondash/NeonDash.*
+
       - uses: actions/upload-artifact@v4
         with:
           name: NitroKick
           path: |
             NitroKick.cia
             NitroKick.3dsx
+            neondash/NeonDash.cia
+            neondash/NeonDash.3dsx
 
       - name: Release veroeffentlichen
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
@@ -54,8 +62,10 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: true
           body: |
-            Installation per FBI: Remote Install -> Scan QR Code (QR-Code im README).
-            Oder NitroKick.cia auf die SD-Karte kopieren und mit FBI installieren.
+            Installation per FBI: Remote Install -> Scan QR Code (QR-Codes im README und in neondash/README.md).
+            Oder NitroKick.cia bzw. NeonDash.cia auf die SD-Karte kopieren und mit FBI installieren.
           files: |
             NitroKick.cia
             NitroKick.3dsx
+            neondash/NeonDash.cia
+            neondash/NeonDash.3dsx
