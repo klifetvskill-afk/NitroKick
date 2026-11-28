@@ -1,6 +1,6 @@
 # NitroKick
 
-**3D-Autofußball für den (New) Nintendo 3DS / 2DS**: Homebrew mit eigenen Modellen, eigener Physik und eigenen Arenen.
+Homebrew für den (New) Nintendo 3DS / 2DS, mit eigenen Modellen, eigener Physik und eigenen Arenen.
 
 ![Screenshots](meta/screenshots.png)
 

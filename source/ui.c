@@ -675,7 +675,6 @@ void ui_draw_top2d(void) {
 		float wob = sinf(s_time * 1.6f) * 1.5f;
 		textBold(16, 10 + wob, 1.25f, C_TXT, UA_LEFT, "NITROKICK");
 		slantGrad(16, 50 + wob, 190, 5, 4, C_ACC, C_ACC2);
-		ud_text(18, 58 + wob, 0.42f, C_MUTED, UA_LEFT, "3D-AUTOFUSSBALL");
 		drawPlayerCard(12, 176, 220, 52, s_save.playerTeam);
 	} else if (s_app == APP_PROFILE) {
 		textBold(14, 8, 0.6f, C_TXT, UA_LEFT, "PROFIL");

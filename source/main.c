@@ -1,4 +1,4 @@
-// NitroKick - 3D-Autofussball fuer den (New) Nintendo 3DS / 2DS
+// NitroKick fuer den (New) Nintendo 3DS / 2DS
 // 3DS-spezifischer Teil: Initialisierung, Eingabe, Bildschirmtastatur, citro2d-Zeichenfunktionen
 #include <3ds.h>
 #include <citro3d.h>

@@ -33,7 +33,7 @@ include $(DEVKITARM)/3ds_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	NitroKick
 APP_TITLE	:=	NitroKick
-APP_DESCRIPTION	:=	3D Autofussball
+APP_DESCRIPTION	:=	NitroKick
 APP_AUTHOR	:=	NitroKick Team
 ICON		:=	meta/icon.png
 BUILD		:=	build
@@ -190,15 +190,19 @@ clean:
 # CIA bauen (braucht makerom, optional bannertool fuer das 3D-Banner)
 #---------------------------------------------------------------------------------
 MAKEROM		?=	makerom
+VERSION_MAJOR	?=	2
+VERSION_MINOR	?=	0
+VERSION_MICRO	?=	0
+ROMVER		=	-major $(VERSION_MAJOR) -minor $(VERSION_MINOR) -micro $(VERSION_MICRO)
 BANNERTOOL	?=	bannertool
 cia: all
 	@smdhtool --create "$(APP_TITLE)" "$(APP_DESCRIPTION)" "$(APP_AUTHOR)" $(TOPDIR)/meta/icon.png $(BUILD)/icon.icn
 	@if command -v $(BANNERTOOL) >/dev/null 2>&1; then \
 		$(BANNERTOOL) makebanner -i meta/banner.png -a meta/banner.wav -o $(BUILD)/banner.bnr && \
-		$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/icon.icn -banner $(BUILD)/banner.bnr -exefslogo -target t; \
+		$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/icon.icn -banner $(BUILD)/banner.bnr -exefslogo -target t $(ROMVER); \
 	else \
 		echo "bannertool nicht gefunden - CIA ohne 3D-Banner"; \
-		$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/icon.icn -exefslogo -target t; \
+		$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/icon.icn -exefslogo -target t $(ROMVER); \
 	fi
 	@echo built ... $(TARGET).cia
 

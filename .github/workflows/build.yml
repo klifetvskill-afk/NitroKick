@@ -35,7 +35,9 @@ jobs:
       - name: Bauen (.3dsx und .cia)
         run: |
           make -j"$(nproc)"
-          make cia
+          # eigene Versionsnummer pro Build, damit das HOME-Menue Icon und Banner neu einliest
+          N=${{ github.run_number }}
+          make cia VERSION_MAJOR=$((2 + N / 64)) VERSION_MINOR=$((N % 64)) VERSION_MICRO=0
           ls -la NitroKick.*
 
       - uses: actions/upload-artifact@v4
