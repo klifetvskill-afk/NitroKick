@@ -223,27 +223,47 @@ static void draw(void) {
 	if (B.P_RISE < 0.95f) {
 		ink_ellipse(hx + 4, FLOOR_Y - 40, 38 * th, 26, col_mix(C_PURPLE, HEXC(0x4a3a3a), wilt), 2);
 		ink_ellipse(hx + 4, FLOOR_Y - 36, 26 * th, 16, col_alpha(C_CREAM, 0.25f), 0);
+		/* ermine collar */
+		ink_ellipse(hx + 4, FLOOR_Y - 62, 30 * th, 8, C_WHITE, 1.4f);
+		for (int k = -2; k <= 2; k++) ink_tri(hx + 4 + k * 10 * th - 1, FLOOR_Y - 63, hx + 4 + k * 10 * th + 1, FLOOR_Y - 63, hx + 4 + k * 10 * th, FLOOR_Y - 59, C_INK, 0);
+		/* rotten scepter */
+		ink_limb(hx + 34, FLOOR_Y - 8, hx + 40, FLOOR_Y - 76, 3, 3, C_MUSTARD, 1.1f);
+		ink_circle(hx + 40, FLOOR_Y - 80, 6, HEXC(0x8b5a2b), 1.3f);
+		ink_dot(hx + 38, FLOOR_Y - 82, 1.5f, col_alpha(C_WHITE, 0.6f));
+		ink_glove(hx + 36, FLOOR_Y - 40, 6, -1.6f);
 		/* lazy arm holding a goblet */
 		ink_hose(hx - 24, FLOOR_Y - 50, hx - 46, FLOOR_Y - 40, hx - 40, FLOOR_Y - 26, 6, skin, 1.4f);
 		ink_glove(hx - 40, FLOOR_Y - 26, 6, 2);
 		ink_rect(hx - 46, FLOOR_Y - 42, 10, 12, C_MUSTARD, 1.2f);
 	}
-	/* head: rotten pumpkin */
+	/* head: rotten pumpkin with ribs, rot spots, warts, droopy lids, crooked teeth */
 	ink_push(); ink_translate(hx, hy); ink_scale(1 + B.P_RISE * 0.35f, (1 + B.P_RISE * 0.35f) * (1 - wilt * 0.45f));
-	ink_ellipse(-14, 0, 16, 22, skin, 1.8f);
-	ink_ellipse(14, 0, 16, 22, skin, 1.8f);
+	ink_ellipse(-15, 1, 15, 21, col_mix(skin, C_BROWN, 0.12f), 1.8f);
+	ink_ellipse(15, 1, 15, 21, col_mix(skin, C_BROWN, 0.12f), 1.8f);
 	ink_ellipse(0, 0, 18, 24, col_mix(skin, C_ORANGE, 0.2f), 1.8f);
-	ink_dot(10, 10, 4, col_alpha(HEXC(0x5a4a1a), 0.8f)); ink_dot(-16, -8, 3, col_alpha(HEXC(0x5a4a1a), 0.8f));
+	ink_stroke(-8, -20, -11, 0, -8, 20, 0.8f); ink_stroke(8, -20, 11, 0, 8, 20, 0.8f);
+	ink_stroke(-22, -12, -27, 2, -22, 15, 0.7f); ink_stroke(22, -12, 27, 2, 22, 15, 0.7f);
+	ink_ellipse(12, 12, 5, 3.5f, col_alpha(HEXC(0x5a4a1a), 0.85f), 0);
+	ink_ellipse(-19, -9, 3.5f, 2.6f, col_alpha(HEXC(0x5a4a1a), 0.85f), 0);
+	ink_dot(13, 11, 1.2f, col_alpha(HEXC(0x9bb04a), 0.9f));
+	ink_circle(-4, 6, 1.8f, col_mix(skin, C_BROWN, 0.3f), 0.7f); ink_circle(18, -4, 1.4f, col_mix(skin, C_BROWN, 0.3f), 0.6f);
 	float lx = clampf((player_cx() - hx) / 150, -1, 1);
 	float lid = 0.45f + wilt * 0.5f;
-	ink_eye(-8, -4, 5, 6, lx, 0.2f, lid);
-	ink_eye(8, -4, 5, 6, lx, 0.2f, lid);
-	ink_ellipse(0, 12, 10, 3 + B.P_MOUTH * 6, C_INK, 0);
-	if (B.P_MOUTH < 0.4f) ink_line(-10, 12, 10, 12, 1.5f, C_INK);
-	ink_tri(-6, 11, -3, 16, 0, 11, C_CREAM, 0.6f);
-	/* drool */
-	ink_ellipse(6, 18 + sinf(B.t * 0.05f) * 2, 2, 4, col_alpha(HEXC(0x9bb04a), 0.8f), 0);
-	ink_limb(0, -24, 4, -32, 4, 3, C_GREEN, 1);
+	ink_eye(-8, -4, 5.2f, 6.2f, lx, 0.2f, lid);
+	ink_eye(8, -4, 5.2f, 6.2f, lx, 0.2f, lid);
+	ink_stroke(-14, -9, -9, -11.5f, -3, -10, 1.6f); ink_stroke(3, -10, 9, -11.5f, 14, -9, 1.6f);
+	ink_stroke(-13, 0, -8, 2, -3, 0, 0.6f); ink_stroke(3, 0, 8, 2, 13, 0, 0.6f); /* bags under the eyes */
+	/* big lazy mouth with crooked teeth */
+	float mo = 3 + B.P_MOUTH * 6;
+	ink_ellipse(0, 12, 11, mo, C_INK, 0);
+	ink_rect(-7, 12 - mo + 0.5f, 3.4f, 3.2f, C_CREAM, 0.6f);
+	ink_rect(-1.5f, 12 - mo + 0.5f, 3.0f, 2.6f, C_CREAM, 0.6f);
+	ink_rect(4.5f, 12 - mo + 0.5f, 3.2f, 3.6f, C_CREAM, 0.6f);
+	if (B.P_MOUTH > 0.3f) ink_ellipse(1, 12 + mo * 0.5f, 5, 2, C_PINK, 0);
+	/* drool and stem */
+	ink_ellipse(7, 18 + sinf(B.t * 0.05f) * 2, 2, 4, col_alpha(HEXC(0x9bb04a), 0.8f), 0);
+	ink_limb(0, -24, 4, -33, 4.5f, 3, C_GREEN, 1);
+	ink_ellipse(9, -31, 6, 3, C_GREEN, 1); ink_stroke(5, -31, 9, -32, 13, -31, 0.5f);
 	ink_pop();
 	if (!B.dying || B.deathT < 20) draw_crown(hx + 2, hy - 22 * (1 + B.P_RISE * 0.35f), -0.25f);
 	else { float cx = hx - B.P_CROWNX; draw_crown(cx, FLOOR_Y - 8, -B.P_CROWNX * 0.08f); }

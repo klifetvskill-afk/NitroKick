@@ -184,25 +184,63 @@ void ink_line(float x0, float y0, float x1, float y1, float thick, uint32_t c) {
 	gfx_line(ax + jit(seed), ay + jit(seed + 1), bx + jit(seed + 2), by + jit(seed + 3), thick * mat_scale(), A(c));
 }
 
-/* Classic pie-cut eye: white oval, black pupil with a wedge cut out. lid 0=open 1=closed */
+/* Pie-cut eye: white oval with lid line, black pupil with a wedge cut out and
+ * a tiny highlight. lid 0 = open, 1 = closed */
 void ink_eye(float x, float y, float rx, float ry, float lookX, float lookY, float lid) {
-	if (lid >= 0.95f) { ink_limb(x - rx, y, x + rx, y, 1.6f, 1.6f, C_INK, 0); return; }
+	if (lid >= 0.95f) { ink_stroke(x - rx * 1.1f, y + ry * 0.1f, x, y + ry * 0.45f, x + rx * 1.1f, y + ry * 0.1f, 1.8f); return; }
 	float ryl = ry * (1 - lid);
-	ink_ellipse(x, y + ry * lid * 0.5f, rx, ryl, C_WHITE, 1.2f);
-	float px = x + lookX * rx * 0.4f, py = y + lookY * ryl * 0.35f + ry * lid * 0.5f;
-	float pr = rx * 0.55f, prY = ryl * 0.62f;
+	float cy = y + ry * lid * 0.5f;
+	ink_ellipse(x, cy, rx, ryl, C_WHITE, 1.2f);
+	float px = x + lookX * rx * 0.38f, py = cy + lookY * ryl * 0.32f;
+	float pr = rx * 0.56f, prY = ryl * 0.64f;
 	ink_ellipse(px, py, pr, prY, C_INK, 0);
-	/* pie cut wedge */
-	ink_tri(px, py, px + pr * 0.9f, py - prY * 0.7f, px + pr * 0.25f, py - prY * 1.05f, C_WHITE, 0);
+	ink_tri(px, py, px + pr * 0.95f, py - prY * 0.65f, px + pr * 0.3f, py - prY * 1.05f, C_WHITE, 0);
+	ink_dot(px - pr * 0.35f, py + prY * 0.35f, pr * 0.16f, col_alpha(C_WHITE, 0.8f));
+	if (lid > 0.05f) ink_stroke(x - rx * 1.05f, cy - ryl * 0.9f, x, cy - ryl * 1.15f, x + rx * 1.05f, cy - ryl * 0.9f, 1.4f);
 }
 
+/* Cartoon glove: puffy palm, four sausage fingers, rolled cuff with stitching */
 void ink_glove(float x, float y, float r, float ang) {
 	ink_push(); ink_translate(x, y); ink_rotate(ang);
-	ink_ellipse(0, 0, r, r * 0.85f, C_WHITE, 1.3f);
-	ink_ellipse(-r * 0.9f, 0, r * 0.4f, r * 0.55f, C_WHITE, 1.1f);
-	ink_line(r * 0.1f, -r * 0.3f, r * 0.55f, -r * 0.3f, 0.8f, C_INK);
-	ink_line(r * 0.1f, r * 0.15f, r * 0.55f, r * 0.15f, 0.8f, C_INK);
+	/* cuff */
+	ink_ellipse(-r * 0.95f, 0, r * 0.42f, r * 0.75f, C_WHITE, 1.1f);
+	ink_stroke(-r * 0.95f, -r * 0.55f, -r * 0.8f, 0, -r * 0.95f, r * 0.55f, 0.6f);
+	/* fingers fanned forward */
+	for (int k = 0; k < 3; k++) {
+		float fy = (k - 1) * r * 0.42f;
+		ink_ellipse(r * 0.55f, fy, r * 0.55f, r * 0.24f, C_WHITE, 1.0f);
+	}
+	ink_ellipse(0, 0, r * 0.82f, r * 0.72f, C_WHITE, 1.2f);
+	ink_ellipse(r * 0.05f, -r * 0.72f, r * 0.42f, r * 0.22f, C_WHITE, 1.0f); /* thumb */
+	/* three stitch lines on the back */
+	for (int k = -1; k <= 1; k++) ink_line(-r * 0.25f, k * r * 0.25f, r * 0.2f, k * r * 0.3f, 0.6f, col_alpha(C_INK, 0.7f));
 	ink_pop();
+}
+
+/* tapered brush stroke along a quadratic curve: thin - thick - thin */
+void ink_stroke(float x0, float y0, float cx, float cy, float x1, float y1, float w) {
+	enum { N = 8 };
+	float px[N + 1], py[N + 1];
+	float sc = mat_scale();
+	for (int i = 0; i <= N; i++) {
+		float t = (float)i / N, u = 1 - t;
+		ink_apply(u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1, &px[i], &py[i]);
+	}
+	uint32_t c = A(C_INK);
+	for (int i = 0; i < N; i++) {
+		float t0 = (float)i / N, t1 = (float)(i + 1) / N;
+		float w0 = w * sc * (0.25f + 0.75f * sinf(t0 * PI_F)), w1 = w * sc * (0.25f + 0.75f * sinf(t1 * PI_F));
+		float dx = px[i + 1] - px[i], dy = py[i + 1] - py[i], l = sqrtf(dx * dx + dy * dy) + 1e-4f;
+		float nx = -dy / l, ny = dx / l;
+		gfx_tri(px[i] + nx * w0 * 0.5f, py[i] + ny * w0 * 0.5f, px[i + 1] + nx * w1 * 0.5f, py[i + 1] + ny * w1 * 0.5f, px[i + 1] - nx * w1 * 0.5f, py[i + 1] - ny * w1 * 0.5f, c);
+		gfx_tri(px[i] + nx * w0 * 0.5f, py[i] + ny * w0 * 0.5f, px[i + 1] - nx * w1 * 0.5f, py[i + 1] - ny * w1 * 0.5f, px[i] - nx * w0 * 0.5f, py[i] - ny * w0 * 0.5f, c);
+	}
+}
+
+/* a row of square cartoon teeth inside a mouth from (x0,y) to (x1,y) */
+void ink_teeth(float x0, float x1, float y, float h, int n) {
+	float w = (x1 - x0) / n;
+	for (int k = 0; k < n; k++) ink_rect(x0 + k * w + 0.3f, y, w - 0.6f, h, C_CREAM, 0.6f);
 }
 
 void ink_shine(float x, float y, float r) {

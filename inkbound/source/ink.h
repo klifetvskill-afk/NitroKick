@@ -63,6 +63,8 @@ void ink_hose(float x0, float y0, float cx, float cy, float x1, float y1, float 
 void ink_line(float x0, float y0, float x1, float y1, float thick, uint32_t c);
 void ink_eye(float x, float y, float rx, float ry, float lookX, float lookY, float lid);
 void ink_glove(float x, float y, float r, float ang);
+void ink_stroke(float x0, float y0, float cx, float cy, float x1, float y1, float w);
+void ink_teeth(float x0, float x1, float y, float h, int n);
 void ink_shine(float x, float y, float r);
 void ink_star(float x, float y, float r, float rot, uint32_t fill, float outline);
 void ink_gear(float x, float y, float r, int teeth, float rot, uint32_t fill);

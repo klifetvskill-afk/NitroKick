@@ -178,24 +178,43 @@ static void draw_magician(float x, float y, float alpha, int real, float bow) {
 	/* body (tux) */
 	ink_ellipse(0, 4, 13, 22, col_alpha(col_mix(C_INK, C_WHITE, fl), a), 1.5f);
 	ink_tri(-5, -16, 0, 6, 5, -16, col_alpha(C_WHITE, a), 0);
-	ink_tri(0, -14, -5, -10, 0, -8, col_alpha(C_RED, a), 0); ink_tri(0, -14, 5, -10, 0, -8, col_alpha(C_RED, a), 0);
+	ink_tri(-5, -16, -11, -4, -2, 2, col_alpha(HEXC(0x3a3040), a), 0.8f);   /* satin lapels */
+	ink_tri(5, -16, 11, -4, 2, 2, col_alpha(HEXC(0x3a3040), a), 0.8f);
+	ink_dot(0, -4, 1, col_alpha(C_INK, a)); ink_dot(0, 0, 1, col_alpha(C_INK, a));
+	ink_tri(0, -14, -5.5f, -11, 0, -8, col_alpha(C_RED, a), 0.6f); ink_tri(0, -14, 5.5f, -11, 0, -8, col_alpha(C_RED, a), 0.6f);
+	ink_tri(-7, -16, -10, -22, -3, -17, col_alpha(C_WHITE, a), 0.6f);    /* high collar */
+	ink_tri(7, -16, 10, -22, 3, -17, col_alpha(C_WHITE, a), 0.6f);
 	/* arms & wand */
 	ink_hose(-10, -10, -24, -6, -22, 8, 3, col_alpha(C_INK, a), 0);
 	ink_glove(-22, 8, 5, 2.5f);
 	ink_hose(10, -10, 22, -18, 26, -28, 3, col_alpha(C_INK, a), 0);
 	ink_glove(26, -28, 5, -1);
 	ink_limb(26, -28, 36, -44, 2.5f, 2.5f, col_alpha(C_INK, a), 0.8f);
-	ink_dot(36, -44, 2.5f, col_alpha(C_WHITE, a));
-	/* head */
+	ink_limb(34.5f, -41.6f, 36, -44, 2.6f, 2.6f, col_alpha(C_WHITE, a), 0.6f);
+	ink_limb(26, -28, 27.2f, -30, 2.6f, 2.6f, col_alpha(C_WHITE, a), 0.6f);
+	if ((B.t / 6) % 3 == 0) ink_star(37, -46, 3, B.t * 0.2f, col_alpha(C_MUSTARD, a), 0.6f);
+	/* head: long angular face, goatee, hooked nose, sly grin */
 	uint32_t skin = col_alpha(col_mix(HEXC(0xe8d6c0), C_WHITE, fl), a);
-	ink_ellipse(0, -30, 11, 13, skin, 1.6f);
-	ink_ring(-4.5f, -32, 3.5f, 1.2f, col_alpha(C_INK, a));
-	ink_ring(4.5f, -32, 3.5f, 1.2f, col_alpha(C_INK, a));
-	ink_dot(-4.5f + sinf(B.t * 0.2f), -32, 1.2f, col_alpha(C_INK, a));
-	ink_dot(4.5f + sinf(B.t * 0.2f), -32, 1.2f, col_alpha(C_INK, a));
-	ink_hose(0, -24, -7, -27, -13, -22, 1.8f, col_alpha(C_INK, a), 0);
-	ink_hose(0, -24, 7, -27, 13, -22, 1.8f, col_alpha(C_INK, a), 0);
-	ink_hose(-5, -20, 0, -17, 5, -20, 1.2f, col_alpha(C_INK, a), 0);
+	ink_set_alpha(a);
+	float face[16] = { -10, -40, 10, -40, 12, -30, 9, -20, 4, -14, -4, -14, -9, -20, -12, -30 };
+	ink_poly(face, 8, col_mix(HEXC(0xe8d6c0), C_WHITE, fl), 1.6f);
+	ink_tri(-4, -16, 4, -16, 0, -8, HEXC(0x2a1a14), 1.0f);   /* goatee */
+	ink_hose(-10, -38, -12, -30, -11, -24, 2.5f, HEXC(0x2a1a14), 0); /* slick sideburns */
+	ink_hose(10, -38, 12, -30, 11, -24, 2.5f, HEXC(0x2a1a14), 0);
+	/* spiral-hypnotic eyes under sharp brows */
+	for (int e = -1; e <= 1; e += 2) {
+		ink_ellipse(e * 4.6f, -32, 3.6f, 3.0f, C_WHITE, 1.0f);
+		for (int k = 0; k < 8; k++) { float t = k / 8.0f, an = B.t * 0.2f * e + t * 9; ink_dot(e * 4.6f + cosf(an) * t * 2.8f, -32 + sinf(an) * t * 2.4f, 0.6f, k % 2 ? C_PINK : C_INK); }
+		ink_stroke(e * 1.0f, -35, e * 4.5f, -38.5f, e * 9.0f, -37.5f, 1.4f);
+	}
+	ink_tri(-1.2f, -31, 1.8f, -31, 2.6f, -24, col_mix(HEXC(0xd8b8a0), C_WHITE, fl), 0.9f); /* hooked nose */
+	/* twirled moustache */
+	ink_hose(0, -22.5f, -6, -25, -11, -21, 1.8f, HEXC(0x2a1a14), 0); ink_hose(0, -22.5f, 6, -25, 11, -21, 1.8f, HEXC(0x2a1a14), 0);
+	ink_ring(-11.5f, -22.4f, 1.4f, 0.9f, HEXC(0x2a1a14)); ink_ring(11.5f, -22.4f, 1.4f, 0.9f, HEXC(0x2a1a14));
+	/* sly grin */
+	ink_ellipse(0, -19, 4.5f, 1.8f, C_INK, 0);
+	ink_teeth(-3.2f, 3.2f, -20.4f, 1.1f, 4);
+	ink_set_alpha(1);
 	/* tall top hat */
 	ink_rect(-15, -44, 30, 4, col_alpha(C_INK, a), 1);
 	ink_rect(-10, -72, 20, 29, col_alpha(C_INK, a), 1);
