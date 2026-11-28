@@ -58,8 +58,8 @@ static uint32_t translate_keys(u32 k) {
 int main(void) {
 	osSetSpeedupEnable(true); /* 804 MHz + L2 cache on New 3DS / New 2DS XL */
 	gfxInitDefault();
-	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
-	C2D_Init(20000); /* ~120k vertices: shaded vector art + stereo 3D */
+	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 4);
+	C2D_Init(40000); /* ~240k vertices: spline vector art + stereo 3D */
 	C2D_Prepare();
 	/* 2x2 super-sampling: render into double size targets, the display transfer
 	 * engine averages every 2x2 block -> smooth, anti-aliased ink lines */

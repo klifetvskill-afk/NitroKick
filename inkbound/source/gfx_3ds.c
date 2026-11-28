@@ -2,6 +2,7 @@
 #include <3ds.h>
 #include <citro2d.h>
 #include <string.h>
+#include <math.h>
 #include "gfx.h"
 #include "gfx_3ds.h"
 
@@ -24,7 +25,21 @@ void gfx_rect(float x, float y, float w, float h, uint32_t c) { C2D_DrawRectSoli
 void gfx_rect_grad(float x, float y, float w, float h, uint32_t top, uint32_t bottom) {
 	C2D_DrawRectangle(x + s_shift, y, 0, w, h, top, top, bottom, bottom);
 }
-void gfx_circle(float x, float y, float r, uint32_t c) { if (r > 0.2f) C2D_DrawCircleSolid(x + s_shift, y, 0, r, c); }
+/* Circles as triangle fans: citro2d's native circles switch the fragment mode,
+ * and every switch flushes a separate draw call into the GPU command buffer.
+ * With thousands of mixed shapes per frame that overflows the buffer. Fans keep
+ * everything in one batch. */
+void gfx_circle(float x, float y, float r, uint32_t c) {
+	if (r <= 0.2f) return;
+	int n = (int)(r * 1.3f) + 6; if (n > 22) n = 22;
+	x += s_shift;
+	float px = x + r, py = y;
+	for (int i = 1; i <= n; i++) {
+		float a = 6.2831853f * i / n, nx = x + cosf(a) * r, ny = y + sinf(a) * r;
+		C2D_DrawTriangle(x, y, c, px, py, c, nx, ny, c, 0);
+		px = nx; py = ny;
+	}
+}
 void gfx_line(float x0, float y0, float x1, float y1, float t, uint32_t c) { C2D_DrawLine(x0 + s_shift, y0, c, x1 + s_shift, y1, c, t, 0); }
 
 void gfx_text(float x, float y, float h, uint32_t c, int align, const char* s) {

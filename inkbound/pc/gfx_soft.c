@@ -62,7 +62,7 @@ void gfx_tri(float x0, float y0, float x1, float y1, float x2, float y2, uint32_
 void gfx_rect(float x, float y, float w, float h, uint32_t c) { gfx_tri(x, y, x + w, y, x + w, y + h, c); gfx_tri(x, y, x + w, y + h, x, y + h, c); }
 void gfx_rect_grad(float x, float y, float w, float h, uint32_t t, uint32_t b) { gfx_tri3(x, y, t, x + w, y, t, x + w, y + h, b); gfx_tri3(x, y, t, x + w, y + h, b, x, y + h, b); }
 void gfx_circle(float cx, float cy, float r, uint32_t c) {
-	g_softVerts += 6;
+	{ int n = (int)(r * 1.3f) + 6; if (n > 22) n = 22; g_softVerts += n * 3; }
 	cx = (cx + s_shift) * SS; cy *= SS; r *= SS;
 	for (int y = (int)(cy - r - 1); y <= (int)(cy + r + 1); y++) for (int x = (int)(cx - r - 1); x <= (int)(cx + r + 1); x++) {
 		float d = sqrtf((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy));

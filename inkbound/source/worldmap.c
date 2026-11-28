@@ -25,15 +25,12 @@ static const Land s_land[] = {
 	{ 710, 130, 170, 80, 2 },
 };
 #define NLAND ((int)(sizeof(s_land) / sizeof(s_land[0])))
-typedef struct { float x, y, w, h; int needArea; } Bridge;
-static const Bridge s_bridges[] = {
-	{ 430, 400, 130, 34, 1 },  /* meadow -> gaslight isle */
-	{ 640, 150, 34, 85, 2 },   /* gaslight isle -> big top isle */
-};
-#define NBRIDGE 2
+/* only the island you are on is loaded and drawn; Captain Quill's ferry
+ * moves you between islands once every boss of the current one is beaten */
+static int s_area;
 
 /* ---------------- landmarks & residents ---------------- */
-enum { L_SHOP, L_LEVEL, L_BOSS, L_HOME, L_NPC, L_COIN };
+enum { L_SHOP, L_LEVEL, L_BOSS, L_HOME, L_NPC, L_COIN, L_FERRY };
 typedef struct { int type, idx, area; float x, y, r; const char* name; } Mark;
 static const Mark s_marks[] = {
 	{ L_HOME, 0, 0, 175, 520, 22, "Nibs' Cottage" },
@@ -53,11 +50,16 @@ static const Mark s_marks[] = {
 	{ L_COIN, 0, 0, 40, 330, 8, "" },
 	{ L_COIN, 1, 1, 790, 330, 8, "" },
 	{ L_COIN, 2, 2, 575, 150, 8, "" },
+	/* ferry docks: idx = destination island */
+	{ L_FERRY, 1, 0, 418, 505, 14, "Captain Quill's Ferry" },
+	{ L_FERRY, 0, 1, 548, 450, 14, "Captain Quill's Ferry" },
+	{ L_FERRY, 2, 1, 728, 318, 14, "Captain Quill's Ferry" },
+	{ L_FERRY, 1, 2, 812, 178, 14, "Captain Quill's Ferry" },
 };
 #define NMARK ((int)(sizeof(s_marks) / sizeof(s_marks[0])))
 
 static const char* s_npcLines[4][3] = {
-	{ "Mayor Feather: Those two scoundrels took our isle!", "Beat the Baron AND Madame Marionette", "and the bridge east will open. Good luck!" },
+	{ "Mayor Feather: Those two scoundrels took our isle!", "Beat the Baron AND Madame Marionette,", "then Captain Quill at the pier will sail you east!" },
 	{ "Old Salt: Ahoy, little drop!", "When something glows PINK, jump at it and press", "jump again mid-air. A parry fills a whole super card!" },
 	{ "The Lamplighter: Mind the Professor's time bombs...", "and when time stops, keep moving.", "Lock (R) lets you aim in 8 directions." },
 	{ "Pip the Clown: The Grand Illusionist is a cheat!", "Only the real one casts a shadow.", "Hee hee! Good luck, you'll need it!" },
@@ -75,6 +77,7 @@ static int s_near = -1;          /* landmark in reach */
 static int s_diffSel = -1;       /* difficulty card */
 static int s_talk = -1, s_talkLine;
 static int s_inited;
+static int s_ferryTo = -1;
 
 int map_area_unlocked(int a) {
 	if (a == 0) return 1;
@@ -92,22 +95,10 @@ static int land_area(float x, float y, float margin) {
 }
 
 static int walkable(float x, float y) {
-	int ok = land_area(x, y, 14) >= 0;
-	for (int b = 0; b < NBRIDGE; b++) {
-		const Bridge* br = &s_bridges[b];
-		if (x > br->x && x < br->x + br->w && y > br->y + 4 && y < br->y + br->h - 2) {
-			if (!map_area_unlocked(br->needArea)) {
-				/* gate at the start of the bridge */
-				int gateSide = br->w > br->h ? (x > br->x + br->w - 40) : (y < br->y + 34);
-				if (gateSide) return 0;
-			}
-			ok = 1;
-		}
-	}
-	if (!ok) return 0;
+	if (land_area(x, y, 14) != s_area) return 0;
 	for (int i = 0; i < NMARK; i++) {
 		const Mark* m = &s_marks[i];
-		if (m->type == L_COIN || m->type == L_NPC) continue;
+		if (m->area != s_area || m->type == L_COIN || m->type == L_NPC || m->type == L_FERRY) continue;
 		/* buildings: block the footprint above the door */
 		if (fabsf(x - m->x) < m->r && y < m->y - 4 && y > m->y - m->r * 1.3f) return 0;
 	}
@@ -128,7 +119,6 @@ static void gen_decor(void) {
 		int bad = 0;
 		for (int i = 0; i < NMARK; i++) if (dist2f(x, y, s_marks[i].x, s_marks[i].y + 10) < (s_marks[i].r + 26) * (s_marks[i].r + 26)) bad = 1;
 		if (dist2f(x, y, 175, 560) < 30 * 30) bad = 1;
-		for (int b = 0; b < NBRIDGE; b++) { const Bridge* br = &s_bridges[b]; if (x > br->x - 30 && x < br->x + br->w + 30 && y > br->y - 30 && y < br->y + br->h + 30) bad = 1; }
 		for (int i = 0; i < s_ndecor; i++) if (dist2f(x, y, s_decor[i].x, s_decor[i].y) < 18 * 18) bad = 1;
 		if (bad) continue;
 		Decor* d = &s_decor[s_ndecor++];
@@ -139,11 +129,29 @@ static void gen_decor(void) {
 	}
 }
 
+static void spawn_default(void) {
+	if (s_area == 0) { s_px = 175; s_py = 560; return; }
+	for (int i = 0; i < NMARK; i++) if (s_marks[i].type == L_FERRY && s_marks[i].area == s_area) { s_px = s_marks[i].x - 14; s_py = s_marks[i].y + 6; if (walkable(s_px, s_py)) return; }
+	s_px = s_land[s_area == 1 ? 3 : 5].x; s_py = s_land[s_area == 1 ? 3 : 5].y;
+}
+
+static void cam_bounds(float* x0, float* y0, float* x1, float* y1) {
+	*x0 = 1e9f; *y0 = 1e9f; *x1 = -1e9f; *y1 = -1e9f;
+	for (int i = 0; i < NLAND; i++) if (s_land[i].area == s_area) {
+		*x0 = fminf(*x0, s_land[i].x - s_land[i].rx - 40); *x1 = fmaxf(*x1, s_land[i].x + s_land[i].rx + 40);
+		*y0 = fminf(*y0, s_land[i].y - s_land[i].ry - 70); *y1 = fmaxf(*y1, s_land[i].y + s_land[i].ry + 40);
+	}
+}
+static float cam_x(void) { float a, b, c, d; cam_bounds(&a, &b, &c, &d); return c - a < TOP_W ? (a + c) * 0.5f - TOP_W / 2 : clampf(s_px - 200, a, c - TOP_W); }
+static float cam_y(void) { float a, b, c, d; cam_bounds(&a, &b, &c, &d); return d - b < TOP_H ? (b + d) * 0.5f - TOP_H / 2 : clampf(s_py - 130, b, d - TOP_H); }
+
 void map_init(void) {
 	if (!s_inited) { gen_decor(); s_inited = 1; }
+	s_area = g_save.mapNode <= 2 ? g_save.mapNode : 0;
+	if (!map_area_unlocked(s_area)) s_area = 0;
 	if (g_save.mapX > 0 && g_save.mapY > 0) { s_px = g_save.mapX; s_py = g_save.mapY; }
-	if (!walkable(s_px, s_py)) { s_px = 175; s_py = 560; }
-	s_camX = clampf(s_px - 200, 0, WORLD_W - TOP_W); s_camY = clampf(s_py - 130, 0, WORLD_H - TOP_H);
+	if (!walkable(s_px, s_py)) spawn_default();
+	s_camX = cam_x(); s_camY = cam_y();
 }
 
 void map_enter(void) {
@@ -152,7 +160,7 @@ void map_enter(void) {
 	s_diffSel = -1; s_talk = -1;
 	static int announced = -1;
 	int open = map_area_unlocked(1) + map_area_unlocked(2);
-	if (announced >= 0 && open > announced) { game_toast(open == 1 ? "The bridge to Gaslight Isle is open!" : "The bridge to Big Top Isle is open!"); audio_sfx(SFX_BELL, 0.8f); }
+	if (announced >= 0 && open > announced) { game_toast("Captain Quill will ferry you to the next isle!"); audio_sfx(SFX_BELL, 0.8f); }
 	announced = open;
 }
 
@@ -160,6 +168,9 @@ static void enter_mark(int i) {
 	const Mark* m = &s_marks[i];
 	g_save.mapX = (uint16_t)s_px; g_save.mapY = (uint16_t)s_py;
 	switch (m->type) {
+	case L_FERRY:
+		s_talk = 4; s_talkLine = 0; s_ferryTo = m->idx; audio_sfx(SFX_BELL, 0.6f);
+		break;
 	case L_SHOP: audio_sfx(SFX_UI_OK, 0.8f); save_write(); game_change_scene(SC_SHOP); break;
 	case L_LEVEL: audio_sfx(SFX_UI_OK, 0.8f); save_write(); game_start_level(m->idx); break;
 	case L_BOSS: audio_sfx(SFX_UI_OK, 0.8f); s_diffSel = clampi(g_save.lastDiff, 0, 2); break;
@@ -181,7 +192,21 @@ void map_update(void) {
 		return;
 	}
 	if (s_talk >= 0) {
-		if (menu_ok() || menu_back() || g_in.touchPressed) { if (++s_talkLine >= 3) s_talk = -1; audio_sfx(SFX_UI_MOVE, 0.4f); }
+		if (menu_ok() || menu_back() || g_in.touchPressed) {
+			if (++s_talkLine >= 3) {
+				s_talk = -1;
+				if (s_ferryTo >= 0 && map_area_unlocked(s_ferryTo) && map_area_unlocked(s_area)) {
+					/* sail to the other island: only that island gets loaded */
+					s_area = s_ferryTo; g_save.mapNode = (uint8_t)s_area;
+					spawn_default();
+					g_save.mapX = (uint16_t)s_px; g_save.mapY = (uint16_t)s_py;
+					s_camX = cam_x(); s_camY = cam_y();
+					part_clear(); G.iris = 0; audio_sfx(SFX_WHOOSH, 0.9f); save_write();
+				}
+				s_ferryTo = -1;
+			}
+			audio_sfx(SFX_UI_MOVE, 0.4f);
+		}
 		return;
 	}
 	if (act_pressed(ACT_PAUSE) || act_pressed(ACT_OPTIONS)) { ui_options_open(); return; }
@@ -205,7 +230,7 @@ void map_update(void) {
 	float best = 1e9f;
 	for (int i = 0; i < NMARK; i++) {
 		const Mark* m = &s_marks[i];
-		if (m->type == L_COIN) continue;
+		if (m->type == L_COIN || m->area != s_area) continue;
 		float door = m->type == L_NPC ? 0 : 10;
 		float d = dist2f(s_px, s_py, m->x, m->y + door);
 		float reach = m->r + 14;
@@ -214,7 +239,7 @@ void map_update(void) {
 	/* hidden coins */
 	for (int i = 0; i < NMARK; i++) {
 		const Mark* m = &s_marks[i];
-		if (m->type != L_COIN || (g_save.mapCoins >> m->idx) & 1) continue;
+		if (m->type != L_COIN || m->area != s_area || (g_save.mapCoins >> m->idx) & 1) continue;
 		if (dist2f(s_px, s_py, m->x, m->y) < 14 * 14) {
 			g_save.mapCoins |= (uint8_t)(1 << m->idx);
 			g_save.coins++; g_save.totalCoins++;
@@ -225,8 +250,8 @@ void map_update(void) {
 	}
 	if (s_near >= 0 && (menu_ok() || (g_in.touchPressed && g_in.touchY > 204 && g_in.touchX > 210))) enter_mark(s_near);
 	if (raw_pressed(BTN_B) && !s_moving) { g_save.mapX = (uint16_t)s_px; g_save.mapY = (uint16_t)s_py; save_write(); game_change_scene(SC_TITLE); return; }
-	s_camX = lerpf(s_camX, clampf(s_px - 200, 0, WORLD_W - TOP_W), 0.1f);
-	s_camY = lerpf(s_camY, clampf(s_py - 130, 0, WORLD_H - TOP_H), 0.1f);
+	s_camX = lerpf(s_camX, cam_x(), 0.1f);
+	s_camY = lerpf(s_camY, cam_y(), 0.1f);
 	part_update();
 }
 
@@ -244,10 +269,11 @@ static void draw_water(void) {
 
 static void draw_land(void) {
 	/* shore foam + sand + grass in layers (so overlapping ellipses merge) */
-	for (int i = 0; i < NLAND; i++) { const Land* l = &s_land[i]; float f = sinf(G.frame * 0.05f + i) * 2; ink_ellipse(l->x, l->y + 6, l->rx + 10 + f, l->ry + 10 + f, col_alpha(C_CREAM, 0.7f), 0); }
-	for (int i = 0; i < NLAND; i++) { const Land* l = &s_land[i]; ink_ellipse(l->x, l->y + 4, l->rx + 2, l->ry + 2, HEXC(0xd9c08a), 2.4f); }
+	for (int i = 0; i < NLAND; i++) { const Land* l = &s_land[i]; if (l->area != s_area) continue; float f = sinf(G.frame * 0.05f + i) * 2; ink_ellipse(l->x, l->y + 6, l->rx + 10 + f, l->ry + 10 + f, col_alpha(C_CREAM, 0.7f), 0); }
+	for (int i = 0; i < NLAND; i++) { const Land* l = &s_land[i]; if (l->area != s_area) continue; ink_ellipse(l->x, l->y + 4, l->rx + 2, l->ry + 2, HEXC(0xd9c08a), 2.4f); }
 	for (int i = 0; i < NLAND; i++) {
 		const Land* l = &s_land[i];
+		if (l->area != s_area) continue;
 		uint32_t g = l->area == 0 ? HEXC(0x93ad5c) : (l->area == 1 ? HEXC(0x8a9a6a) : HEXC(0xa7a65e));
 		if (!map_area_unlocked(l->area)) g = col_mix(g, C_GREY, 0.45f);
 		ink_ellipse(l->x, l->y - 2, l->rx - 8, l->ry - 10, g, 0);
@@ -257,7 +283,7 @@ static void draw_land(void) {
 		uint32_t h = hash32(k * 7919u);
 		float x = (h & 1023) * WORLD_W / 1024.0f, y = ((h >> 10) & 1023) * WORLD_H / 1024.0f;
 		if (x < s_camX - 10 || x > s_camX + TOP_W + 10 || y < s_camY - 10 || y > s_camY + TOP_H + 10) continue;
-		if (land_area(x, y, 20) < 0) continue;
+		if (land_area(x, y, 20) != s_area) continue;
 		ink_line(x, y, x - 2, y - 4, 1, col_alpha(HEXC(0x4f6b2e), 0.8f));
 		ink_line(x + 2, y, x + 3, y - 5, 1, col_alpha(HEXC(0x4f6b2e), 0.8f));
 	}
@@ -265,24 +291,8 @@ static void draw_land(void) {
 	static const int paths[][2] = { {0,1},{0,2},{0,10},{10,3},{10,4},{5,12},{12,6},{12,7},{8,13},{13,9} };
 	for (unsigned p = 0; p < sizeof(paths) / sizeof(paths[0]); p++) {
 		const Mark* a = &s_marks[paths[p][0]]; const Mark* b = &s_marks[paths[p][1]];
+		if (a->area != s_area) continue;
 		for (int k = 1; k < 14; k++) { float t = k / 14.0f; ink_ellipse(lerpf(a->x, b->x, t), lerpf(a->y + 12, b->y + 12, t), 6, 3, col_alpha(HEXC(0xb89566), 0.8f), 0); }
-	}
-	/* bridges */
-	for (int b = 0; b < NBRIDGE; b++) {
-		const Bridge* br = &s_bridges[b];
-		int horiz = br->w > br->h;
-		ink_rect(br->x, br->y, br->w, br->h, HEXC(0x9a6a3a), 2);
-		if (horiz) for (float x = br->x + 6; x < br->x + br->w; x += 9) ink_line(x, br->y + 2, x, br->y + br->h - 2, 1, col_alpha(C_INK, 0.5f));
-		else for (float y = br->y + 6; y < br->y + br->h; y += 9) ink_line(br->x + 2, y, br->x + br->w - 2, y, 1, col_alpha(C_INK, 0.5f));
-		/* rope rails */
-		if (horiz) { ink_line(br->x, br->y + 1, br->x + br->w, br->y + 1, 1.5f, C_BROWN); ink_line(br->x, br->y + br->h - 1, br->x + br->w, br->y + br->h - 1, 1.5f, C_BROWN); }
-		if (!map_area_unlocked(br->needArea)) {
-			float gx = horiz ? br->x + br->w - 30 : br->x - 4, gy = horiz ? br->y - 10 : br->y + 20;
-			if (horiz) { ink_rect(gx, gy, 8, br->h + 14, C_BROWN, 1.5f); ink_rect(gx + 12, gy, 8, br->h + 14, C_BROWN, 1.5f); ink_line(gx - 4, gy + 14, gx + 24, gy + br->h, 3, C_RED); }
-			else { ink_rect(gx, gy, br->w + 8, 8, C_BROWN, 1.5f); ink_rect(gx, gy + 12, br->w + 8, 8, C_BROWN, 1.5f); ink_line(gx, gy + 4, gx + br->w + 8, gy + 16, 3, C_RED); }
-			ink_rect(gx - 10, gy - 22, 30, 16, C_CREAM, 1.2f);
-			ink_text(gx + 5, gy - 20, 8, C_RED, ALIGN_CENTER, "CLOSED");
-		}
 	}
 }
 
@@ -400,6 +410,28 @@ static void draw_mark(int i) {
 		ink_pop();
 		if (!((g_save.npcTalked >> m->idx) & 1)) { float b2 = sinf(t * 0.2f) * 2; ink_circle(x, y - 40 + b2, 5, C_CREAM, 1.2f); gfx_text(x - s_camX, y - 45 + b2 - s_camY, 8, C_RED, ALIGN_CENTER, "!"); }
 	} break;
+	case L_FERRY: {
+		/* wooden pier, little steam boat and Captain Quill (a stout inkwell sailor) */
+		ink_rect(x - 6, y - 4, 40, 10, HEXC(0x9a6a3a), 1.6f);
+		for (int k = 0; k < 4; k++) ink_rect(x - 4 + k * 10, y + 4, 3, 8, C_BROWN, 1);
+		float bob = sinf(t * 0.06f) * 1.5f;
+		float hull[12] = { x + 30, y - 2 + bob, x + 64, y - 2 + bob, x + 60, y + 9 + bob, x + 52, y + 13 + bob, x + 38, y + 13 + bob, x + 31, y + 8 + bob };
+		ink_blob(hull, 6, C_RED, 1.6f);
+		ink_rect(x + 40, y - 14 + bob, 14, 12, C_CREAM, 1.2f);
+		ink_rect(x + 47, y - 26 + bob, 5, 12, C_INK, 1);
+		if (G.frame % 16 == 0) part_spawn(PT_SMOKE, x + 49, y - 28 + bob, 0.3f, -0.5f, 40, 3, C_CREAM);
+		/* the captain */
+		float cb = sinf(t * 0.08f + i) * 1.2f;
+		ink_shadow(x + 8, y, 7);
+		float body[10] = { x + 2, y - 2 + cb, x + 14, y - 2 + cb, x + 15, y - 14 + cb, x + 8, y - 20 + cb, x + 1, y - 14 + cb };
+		ink_blob(body, 5, C_NAVY, 1.2f);
+		ink_circle(x + 8, y - 24 + cb, 6.5f, HEXC(0xf2c49c), 1.2f);
+		ink_rect(x + 1, y - 33 + cb, 14, 5, C_WHITE, 1);
+		ink_rect(x + 4, y - 31 + cb, 8, 2, C_INK, 0);
+		ink_eye(x + 6, y - 25 + cb, 1.6f, 2, 0, 0, 0.2f); ink_eye(x + 10, y - 25 + cb, 1.6f, 2, 0, 0, 0.2f);
+		{ float bd[10] = { x + 3, y - 22 + cb, x + 13, y - 22 + cb, x + 12, y - 17 + cb, x + 8, y - 15 + cb, x + 4, y - 17 + cb }; ink_blob(bd, 5, C_WHITE, 1.0f); }
+		if (!map_area_unlocked(m->idx)) { ink_circle(x + 8, y - 44, 5, C_CREAM, 1.2f); gfx_text(x + 8 - s_camX, y - 49 - s_camY, 8, C_RED, ALIGN_CENTER, "?"); }
+	} break;
 	case L_COIN:
 		if ((g_save.mapCoins >> m->idx) & 1) break;
 		{ float sp = cosf(t * 0.08f + i); ink_ellipse(x, y - 6 + sinf(t * 0.1f) * 1.5f, 5 * fabsf(sp) + 1, 5, C_MUSTARD, 1.2f); }
@@ -461,8 +493,9 @@ static void draw_world(void) {
 	/* depth sorted objects */
 	DrawItem items[NMARK + MAX_DECOR + 1];
 	int n = 0;
-	for (int i = 0; i < NMARK; i++) { items[n].y = s_marks[i].y; items[n].kind = 0; items[n].idx = i; n++; }
+	for (int i = 0; i < NMARK; i++) { if (s_marks[i].area != s_area) continue; items[n].y = s_marks[i].y; items[n].kind = 0; items[n].idx = i; n++; }
 	for (int i = 0; i < s_ndecor; i++) {
+		if (land_area(s_decor[i].x, s_decor[i].y, 0) != s_area) continue;
 		if (s_decor[i].x < s_camX - 30 || s_decor[i].x > s_camX + TOP_W + 30 || s_decor[i].y < s_camY - 10 || s_decor[i].y > s_camY + TOP_H + 50) continue;
 		items[n].y = s_decor[i].y; items[n].kind = 1; items[n].idx = i; n++;
 	}
@@ -499,10 +532,27 @@ void map_draw_top(void) {
 		float w = gfx_text_width(12, m->name) + 30;
 		ink_title_card(200 - w / 2, 8, w, 34);
 		gfx_text(200, 13, 12, C_INK, ALIGN_CENTER, m->name);
-		const char* act = m->type == L_NPC ? "A: talk" : (m->type == L_HOME ? "A: rest" : "A: enter");
+		const char* act = m->type == L_NPC || m->type == L_FERRY ? "A: talk" : (m->type == L_HOME ? "A: rest" : "A: enter");
 		gfx_text(200, 28, 8, C_RED, ALIGN_CENTER, act);
 	}
-	if (s_talk >= 0) {
+	if (s_talk == 4) {
+		static const char* names[3] = { "Inkwell Meadow", "Gaslight Isle", "Big Top Isle" };
+		char l1[64], l2[64], l3[64];
+		int ok = s_ferryTo >= 0 && map_area_unlocked(s_ferryTo);
+		int need = s_ferryTo > s_area ? s_ferryTo : -1;
+		snprintf(l1, sizeof(l1), "Captain Quill: Ahoy! Bound for %s, are ye?", s_ferryTo >= 0 ? names[s_ferryTo] : "?");
+		if (ok) { snprintf(l2, sizeof(l2), "Ye've earned yer passage, matey."); snprintf(l3, sizeof(l3), "All aboard! Hold on to yer bow tie!"); }
+		else {
+			int a0 = need == 1 ? 0 : 2;
+			snprintf(l2, sizeof(l2), "No passage 'til every villain here is beaten!");
+			snprintf(l3, sizeof(l3), "Bosses beaten on this isle: %d/2", (g_save.bossBeaten[a0] != 0) + (g_save.bossBeaten[a0 + 1] != 0));
+		}
+		const char* lines[3] = { l1, l2, l3 };
+		ink_rect(20, 170, 360, 56, C_CREAM, 2);
+		ink_tri(60, 170, 70, 156, 80, 170, C_CREAM, 0);
+		gfx_text(32, 180, 10, C_INK, ALIGN_LEFT, lines[s_talkLine]);
+		gfx_text(370, 208, 8, C_RED, ALIGN_RIGHT, "A >");
+	} else if (s_talk >= 0) {
 		ink_rect(20, 170, 360, 56, C_CREAM, 2);
 		ink_tri(60, 170, 70, 156, 80, 170, C_CREAM, 0);
 		gfx_text(32, 180, 10, C_INK, ALIGN_LEFT, s_npcLines[s_talk][s_talkLine]);
@@ -546,11 +596,10 @@ void map_draw_bottom(void) {
 	/* parchment mini map */
 	float sx = 300.0f / WORLD_W, sy = 150.0f / WORLD_H, ox = 10, oy = 40;
 	ink_rect(ox - 2, oy - 2, 304, 154, col_alpha(HEXC(0x7fb3b0), 0.55f), 1.5f);
-	for (int i = 0; i < NLAND; i++) { const Land* l = &s_land[i]; ink_ellipse(ox + l->x * sx, oy + l->y * sy, l->rx * sx, l->ry * sy, map_area_unlocked(l->area) ? HEXC(0xb5b36e) : C_GREY, 1); }
-	for (int b = 0; b < NBRIDGE; b++) { const Bridge* br = &s_bridges[b]; gfx_rect(ox + br->x * sx, oy + br->y * sy, br->w * sx, br->h * sy, map_area_unlocked(br->needArea) ? C_BROWN : C_RED); }
+	for (int i = 0; i < NLAND; i++) { const Land* l = &s_land[i]; ink_ellipse(ox + l->x * sx, oy + l->y * sy, l->rx * sx, l->ry * sy, l->area == s_area ? HEXC(0xb5b36e) : (map_area_unlocked(l->area) ? HEXC(0x8f8d5a) : C_GREY), l->area == s_area ? 1.4f : 0.6f); }
 	for (int i = 0; i < NMARK; i++) {
 		const Mark* m = &s_marks[i];
-		if (m->type == L_COIN || m->type == L_NPC) continue;
+		if (m->type == L_COIN || m->type == L_NPC || m->type == L_FERRY) continue;
 		float mx = ox + m->x * sx, my = oy + m->y * sy;
 		uint32_t c = m->type == L_BOSS ? (g_save.bossBeaten[m->idx] ? C_MUSTARD : C_RED) : (m->type == L_LEVEL ? (g_save.levelDone[m->idx] ? C_MUSTARD : C_TEAL) : C_CREAM);
 		if (!map_area_unlocked(m->area)) c = C_GREY;
@@ -558,13 +607,12 @@ void map_draw_bottom(void) {
 	}
 	if ((G.frame / 15) % 2) ink_circle(ox + s_px * sx, oy + s_py * sy, 3.5f, C_NAVY, 1);
 	/* header */
-	int area = land_area(s_px, s_py, 0);
-	const char* areaName = area == 0 ? "Inkwell Meadow" : (area == 1 ? "Gaslight Isle" : (area == 2 ? "Big Top Isle" : "On the bridge"));
+	const char* areaName = s_area == 0 ? "Inkwell Meadow" : (s_area == 1 ? "Gaslight Isle" : "Big Top Isle");
 	gfx_text(12, 10, 13, C_INK, ALIGN_LEFT, areaName);
 	int bosses = 0; for (int i = 0; i < 5; i++) bosses += g_save.bossBeaten[i] != 0;
 	snprintf(buf, sizeof(buf), "Coins %d   Bosses %d/5", g_save.coins, bosses);
 	gfx_text(308, 12, 10, C_BROWN, ALIGN_RIGHT, buf);
 	ui_button(8, 204, 96, 28, "Equip (Y)", 0);
-	if (s_near >= 0) ui_button(214, 204, 98, 28, s_marks[s_near].type == L_NPC ? "Talk" : "Enter", 1);
+	if (s_near >= 0) ui_button(214, 204, 98, 28, (s_marks[s_near].type == L_NPC || s_marks[s_near].type == L_FERRY) ? "Talk" : "Enter", 1);
 	gfx_text(160, 196, 8, C_BROWN, ALIGN_CENTER, "START: options   B: title");
 }
