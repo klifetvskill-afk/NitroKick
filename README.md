@@ -24,7 +24,9 @@
 2. Den QR-Code unten scannen und die Installation bestätigen
 3. NitroKick erscheint im HOME-Menü
 
-<!-- QR-CODE -->
+![QR-Code fuer FBI](meta/qr_fbi.png)
+
+Download-Link: https://github.com/klifetvskill-afk/nitrokick/releases/latest/download/NitroKick.cia
 
 Falls der QR-Download nicht klappt: `NitroKick.cia` von der Releases-Seite auf die SD-Karte kopieren und in FBI über **SD → Datei → Install CIA** installieren. Alternativ läuft auch `NitroKick.3dsx` über den Homebrew Launcher.
 
