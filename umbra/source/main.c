@@ -138,10 +138,8 @@ static Input readInput(void) {
 	if (fabsf(in.mx) < 0.12f) in.mx = 0;
 	if (fabsf(in.my) < 0.12f) in.my = 0;
 	// Steuerkreuz als Ersatz fuer das Schiebepad
-	if (h & KEY_DLEFT) in.mx = -1;
-	if (h & KEY_DRIGHT) in.mx = 1;
-	if (h & KEY_DUP) in.my = 1;
-	if (h & KEY_DDOWN) in.my = -1;
+	// Steuerkreuz: links/rechts = Gegenstand wechseln (wie ZL), oben = Lumi (in main)
+	if (d & (KEY_DLEFT | KEY_DRIGHT)) in.down |= IN_ZL;
 	circlePosition cs; irrstCstickRead(&cs);
 	in.cx = clampf(cs.dx / 140.0f, -1, 1); in.cy = clampf(cs.dy / 140.0f, -1, 1);
 	if (fabsf(in.cx) < 0.15f) in.cx = 0;
@@ -224,12 +222,31 @@ static void drawHud(void) {
 	}
 }
 
+static void lumiIcon(float x, float y, float r) {
+	C2D_DrawCircleSolid(x, y, 0.5f, r * 1.8f, RGBA(120, 210, 255, 60));
+	C2D_DrawCircleSolid(x, y, 0.5f, r, RGBA(170, 230, 255, 200));
+	C2D_DrawCircleSolid(x, y, 0.5f, r * 0.5f, RGBA(255, 255, 255, 255));
+}
 static void drawDialogTop(void) {
+	int sp = g.dlgI < g.dlgN ? g.dlgSp[g.dlgI] : 0;
+	int lumi = sp == SPK_LUMI;
 	rect(10, 150, 380, 82, RGBA(8, 6, 14, 230));
-	frame(10, 150, 380, 82, RGBA(120, 100, 150, 255));
-	text(20, 154, 0.5f, GOLD, 0, "%s", story_npc_name(g.dlgSpeaker));
+	frame(10, 150, 380, 82, lumi ? RGBA(120, 200, 255, 255) : RGBA(120, 100, 150, 255));
+	if (lumi) { lumiIcon(26, 162, 5 + sinf(s_time * 8)); text(38, 154, 0.5f, RGBA(150, 220, 255, 255), 0, "Lumi"); }
+	else text(20, 154, 0.5f, GOLD, 0, "%s", story_npc_name(sp));
 	if (g.dlgI < g.dlgN) textW(20, 172, 0.5f, WHITE, 360, g.dlg[g.dlgI]);
 	if ((int)(s_time * 3) & 1) text(380, 214, 0.45f, DIM, C2D_AlignRight, "A");
+}
+static void drawLumiSay(void) {
+	if (g.lumi.sayT <= 0 || g.ui != UI_NONE) return;
+	float a = clampf(g.lumi.sayT, 0, 1) * clampf((4.5f - g.lumi.sayT) * 4, 0, 1);
+	rect(40, 168, 320, 44, RGBA(8, 10, 20, (u8)(200 * a)));
+	frame(40, 168, 320, 44, RGBA(120, 200, 255, (u8)(220 * a)));
+	lumiIcon(54, 180, 4.5f);
+	C2D_Text t;
+	C2D_TextParse(&t, s_tbuf, g.lumi.say);
+	C2D_TextOptimize(&t);
+	C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, 66, 172, 0.5f, 0.42f, 0.42f, RGBA(225, 240, 255, (u8)(255 * a)), 288.0f);
 }
 
 // ---------------------------------------------------------------- Unterer Bildschirm
@@ -294,6 +311,13 @@ static void bottomPlay(u32 kDown) {
 		x += 46;
 	}
 	if (button(272, 4, 44, 20, "Menü", 0)) { s_app = APP_PAUSE; s_sel = 0; audio_play(SFX_CLICK, 0.5f); }
+	// Lumi fragen
+	{
+		int glow = g.lumi.hint && ((int)(s_time * 3) & 1);
+		if (button(6, 4, 60, 20, "", glow) && g.ui == UI_NONE && !g.cut) { game_lumi_talk(); audio_play(SFX_LUMI_TALK, 0.6f); }
+		lumiIcon(18, 14, 4 + (g.lumi.hint ? sinf(s_time * 8) : 0));
+		text(28, 6, 0.42f, RGBA(170, 225, 255, 255), 0, "Lumi");
+	}
 	(void)kDown;
 }
 
@@ -375,8 +399,8 @@ static const char* const s_help[] = {
 	"R halten: Schild     R im Moment des Treffers: Parade",
 	"Nach einer Parade: B für einen Konter",
 	"L: Feind anvisieren (C-Stick: Ziel wechseln)",
-	"X: Tränenflasche     Y: Gegenstand   ZL: wechseln",
-	"Lichtschrein: Heilen, Stufe erhöhen, Reisen",
+	"X: Tränenflasche     Y: Gegenstand   ZL/<>: wechseln",
+	"Steuerkreuz oben: Lumi um Rat fragen",
 	"Tod: Glut bleibt liegen - hol sie dir zurück!",
 };
 
@@ -401,7 +425,7 @@ static void bottomPause(u32 kDown) {
 
 static void bottomHelp(u32 kDown) {
 	header("Steuerung");
-	for (int i = 0; i < 11; i++) text(8, 34 + i * 16, 0.42f, i < 9 ? WHITE : GOLD, 0, "%s", s_help[i]);
+	for (int i = 0; i < 12; i++) text(8, 32 + i * 15.5f, 0.42f, i < 10 ? WHITE : GOLD, 0, "%s", s_help[i]);
 	if (kDown & (KEY_A | KEY_B | KEY_START) || touched(0, 0, 320, 240)) { s_app = g.sv.magic ? APP_PAUSE : APP_TITLE; audio_play(SFX_CLICK, 0.5f); }
 }
 
@@ -515,10 +539,13 @@ int main(int argc, char** argv) {
 			if ((kDown & KEY_START) || s_page >= g_introN) { s_app = APP_PLAY; g.ui = UI_NONE; }
 			break;
 		case APP_PLAY:
-			if ((kDown & KEY_START) && g.ui == UI_NONE) { s_app = APP_PAUSE; s_sel = 0; audio_play(SFX_CLICK, 0.5f); break; }
+			if ((kDown & KEY_START) && g.cut && g.cutStage == 0) { g.cutT = 4.6f; break; }
+			if ((kDown & KEY_START) && g.ui == UI_NONE && !g.cut) { s_app = APP_PAUSE; s_sel = 0; audio_play(SFX_CLICK, 0.5f); break; }
+			if ((kDown & KEY_DUP) && g.ui == UI_NONE && !g.cut && g.pl.st == PS_MOVE) { game_lumi_talk(); in.down = 0; }
 			if (g.ui == UI_DIALOG && (kDown & (KEY_A | KEY_B))) {
 				int sp = g.dlgSpeaker;
 				game_dialog_next();
+				if (g.ui == UI_DIALOG && g.dlgSp[g.dlgI] == SPK_LUMI) audio_play(SFX_LUMI_TALK, 0.5f);
 				if (g.ui == UI_NONE && sp == 1) g.ui = UI_SHOP;
 				in.down = 0;
 			}
@@ -570,8 +597,10 @@ int main(int argc, char** argv) {
 			}
 			text(390, 220, 0.4f, DIM, C2D_AlignRight, "A: weiter   START: überspringen");
 		} else {
-			if (g.ui != UI_ENDING) drawHud();
+			if (g.ui != UI_ENDING && !g.cut) drawHud();
+			if (g.cut && g.cutStage == 0) { rect(0, 0, 400, 26, RGBA(0, 0, 0, 255)); rect(0, 214, 400, 26, RGBA(0, 0, 0, 255)); text(392, 220, 0.4f, DIM, C2D_AlignRight, "START: weiter"); }
 			if (g.ui == UI_DIALOG) drawDialogTop();
+			drawLumiSay();
 			if (g.ui == UI_ITEMGET) {
 				const char* d = itemDesc(g.itemGet);
 				if (*d) {

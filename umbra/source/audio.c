@@ -2,6 +2,7 @@
 #include <3ds.h>
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 #include "audio.h"
 
 #define RATE 22050
@@ -80,6 +81,80 @@ static void gen(int id, float dur) {
 		v = lp2;
 		v = v > 1 ? 1 : (v < -1 ? -1 : v);
 		b[i] = (s16)(v * 26000);
+	}
+	DSP_FlushDataCache(b, n * sizeof(s16));
+}
+
+
+// ------------------------------------------------------------ Stimme (Formant-Synthese)
+// Kaels Schreie: Stimmbandimpulse durch drei Resonatoren (Vokal-Formanten), dazu Hauch ('h')
+typedef struct { float y1, y2, a1, a2, b0; } Reso;
+static void resoSet(Reso* r, float f, float bw) {
+	float rr = expf(-3.14159f * bw / RATE);
+	r->a1 = -2 * rr * cosf(2 * 3.14159f * f / RATE); r->a2 = rr * rr; r->b0 = (1 - rr * rr) * 0.6f;
+}
+static float resoRun(Reso* r, float x) { float y = r->b0 * x - r->a1 * r->y1 - r->a2 * r->y2; r->y2 = r->y1; r->y1 = y; return y; }
+
+typedef struct { float dur, f0a, f0b, f0c; float F1a, F2a, F1b, F2b; float hT, breath, creak, endCut; } VoiceDef;
+
+static void genVoice(int id, const VoiceDef* d) {
+	int n = (int)(RATE * d->dur);
+	s16* b = (s16*)linearAlloc(n * sizeof(s16));
+	if (!b) return;
+	s_buf[id] = b; s_len[id] = n;
+	Reso r1 = { 0 }, r2 = { 0 }, r3 = { 0 };
+	float ph = 0, lp = 0, peak = 1e-6f, gPrev = 0;
+	float* tmp = (float*)malloc(n * sizeof(float));
+	if (!tmp) return;
+	for (int i = 0; i < n; i++) {
+		float k = (float)i / n, t = (float)i / RATE;
+		// Tonhoehenverlauf (drei Punkte) mit leichtem Vibrato
+		float f0 = k < 0.4f ? d->f0a + (d->f0b - d->f0a) * (k / 0.4f) : d->f0b + (d->f0c - d->f0b) * ((k - 0.4f) / 0.6f);
+		f0 *= 1 + 0.015f * sinf(t * 38) + d->creak * 0.05f * noise();
+		float F1 = d->F1a + (d->F1b - d->F1a) * k, F2 = d->F2a + (d->F2b - d->F2a) * k;
+		if ((i & 15) == 0) { resoSet(&r1, F1, 90); resoSet(&r2, F2, 120); resoSet(&r3, 2700, 180); }
+		ph += f0 / RATE;
+		float fr = ph - floorf(ph);
+		// Rosenberg-Impuls (Luftstrom), Anregung = Ableitung -> obertonreich wie eine echte Stimme
+		float flow = fr < 0.45f ? 0.5f * (1 - cosf(3.14159f * fr / 0.45f)) : (fr < 0.62f ? cosf(3.14159f * (fr - 0.45f) / 0.34f) : 0);
+		float glott = (flow - gPrev) * 18; gPrev = flow;
+		float nz = noise();
+		lp += (nz - lp) * 0.6f;
+		// 'h'-Anlaut: nur Hauch, dann Stimme
+		float hv = t < d->hT ? 1 - t / d->hT : 0;
+		float src = glott * (1 - hv) + lp * (hv * 1.2f + d->breath);
+		float v = resoRun(&r1, src) * 1.0f + resoRun(&r2, src) * 0.8f + resoRun(&r3, src) * 0.35f;
+		// Huellkurve: schneller Einsatz, Halten, Abklingen (endCut: hartes Ende)
+		float env = fminf(1, t / 0.015f) * (k < d->endCut ? 1 : expf(-(k - d->endCut) * 14));
+		v *= env;
+		tmp[i] = v;
+		if (fabsf(v) > peak) peak = fabsf(v);
+	}
+	// auf feste Lautstaerke normieren (ohne Uebersteuern)
+	for (int i = 0; i < n; i++) b[i] = (s16)(tmp[i] / peak * 22000);
+	free(tmp);
+	DSP_FlushDataCache(b, n * sizeof(s16));
+}
+
+// Lumi: helles Glitzern (Glocken + Schimmer) statt Worten
+static void genLumi(int id, float dur, int talk) {
+	int n = (int)(RATE * dur);
+	s16* b = (s16*)linearAlloc(n * sizeof(s16));
+	if (!b) return;
+	s_buf[id] = b; s_len[id] = n;
+	const float notesA[4] = { 88, 93, 96, 100 }, notesB[3] = { 91, 95, 98 };
+	for (int i = 0; i < n; i++) {
+		float t = (float)i / RATE, v = 0;
+		int cnt = talk ? 3 : 4;
+		for (int j = 0; j < cnt; j++) {
+			float st = j * (talk ? 0.05f : 0.07f), tt = t - st;
+			if (tt < 0) continue;
+			float f = 440.0f * powf(2.0f, ((talk ? notesB[j] : notesA[j]) - 69) / 12.0f);
+			v += (sinf(6.2832f * f * tt) + 0.3f * sinf(6.2832f * f * 2.76f * tt)) * expf(-tt * (talk ? 14 : 7)) * 0.22f;
+		}
+		v += noise() * 0.03f * expf(-t * 8) * (0.5f + 0.5f * sinf(t * 300));
+		v = v > 1 ? 1 : (v < -1 ? -1 : v);
+		b[i] = (s16)(v * 24000);
 	}
 	DSP_FlushDataCache(b, n * sizeof(s16));
 }
@@ -194,7 +269,21 @@ void audio_init(void) {
 	}
 	static const float dur[SFX_COUNT] = { 0.18f, 0.18f, 0.25f, 0.6f, 0.3f, 0.35f, 1.2f, 0.5f, 0.6f, 1.3f, 0.8f,
 		0.45f, 0.3f, 0.12f, 0.6f, 0.9f, 0.35f, 0.5f, 1.4f, 0.2f, 0.05f, 1.2f, 0.6f, 1.2f, 0.35f, 0.08f };
-	for (int i = 0; i < SFX_COUNT; i++) gen(i, dur[i]);
+	for (int i = 0; i < SFX_V_ATK1; i++) gen(i, dur[i]);
+	//                         dur   f0a  f0b  f0c   F1a  F2a  F1b  F2b   hT    breath creak endCut
+	static const VoiceDef V[8] = {
+		{ 0.24f, 300, 285, 230, 780, 1250, 700, 1150, 0.035f, 0.08f, 0.1f, 0.55f },  // "Hah!"
+		{ 0.22f, 320, 330, 260, 520, 1900, 760, 1300, 0.03f, 0.08f, 0.1f, 0.6f },   // "Hyeh!"
+		{ 0.3f, 290, 340, 250, 650, 1150, 800, 1250, 0.04f, 0.1f, 0.15f, 0.5f },    // "Haa-ah!"
+		{ 0.62f, 320, 400, 290, 380, 2250, 820, 1250, 0.04f, 0.08f, 0.1f, 0.65f },  // "Hyaaah!" (Wirbel)
+		{ 0.45f, 260, 330, 230, 700, 1200, 820, 1300, 0.06f, 0.1f, 0.2f, 0.6f },    // "Hhaaa!" (schwer)
+		{ 0.13f, 290, 280, 250, 450, 950, 400, 900, 0.03f, 0.1f, 0.05f, 0.5f },     // "Hup"
+		{ 0.32f, 250, 210, 165, 760, 1200, 600, 1000, 0.01f, 0.2f, 0.5f, 0.4f },    // "Agh!"
+		{ 1.0f, 270, 230, 140, 760, 1250, 600, 950, 0.02f, 0.18f, 0.4f, 0.35f },    // Fall
+	};
+	for (int i = 0; i < 8; i++) genVoice(SFX_V_ATK1 + i, &V[i]);
+	genLumi(SFX_LUMI, 0.55f, 0);
+	genLumi(SFX_LUMI_TALK, 0.3f, 1);
 }
 
 void audio_exit(void) {

@@ -10,6 +10,7 @@ static int fails = 0;
 #define CHECK(c, msg) do { if (!(c)) { printf("FEHLER: %s\n", msg); fails++; } else printf("ok: %s\n", msg); } while (0)
 
 static Input none;
+static void skipCut(void) { g.cut = 0; g.pl.st = PS_MOVE; g.ui = UI_NONE; }
 static void step(int frames, Input* in) { for (int i = 0; i < frames; i++) game_update(1 / 60.0f, in); }
 static void placeAt(int cx, int cz, float yaw) {
 	g.pl.p = lvl_center(cx, cz); g.pl.p.y = lvl_ground(g.pl.p.x, g.pl.p.z); g.pl.yaw = yaw; g.pl.st = PS_MOVE; g.pl.vy = 0;
@@ -75,6 +76,15 @@ int main(void) {
 	tex_generate(atlas); gfx_tex_init(atlas); models_init();
 	memset(&none, 0, sizeof(none));
 	game_new();
+	{
+		int sawDialog = 0;
+		for (int f = 0; f < 60 * 12 && g.cut; f++) {
+			game_update(1 / 60.0f, &none);
+			if (g.ui == UI_DIALOG) { sawDialog = 1; if (g.dlgSp[g.dlgI] != SPK_LUMI) break; game_dialog_next(); }
+		}
+		CHECK(sawDialog && !g.cut && g.pl.st == PS_MOVE, "Erwachen: Lumi spricht, danach Steuerung frei");
+		CHECK(v3len(v3sub(g.lumi.p, g.pl.p)) < 4, "Lumi folgt Kael");
+	}
 	CHECK(g.sv.map == MAP_OVER && g.pl.hp > 0, "Neues Spiel startet in Veyra");
 	// Ausruhen am Schrein
 	{
@@ -91,8 +101,11 @@ int main(void) {
 		placeAt(lvl_cx(m->p.x), lvl_cx(m->p.z) + 1, PI); face(m->p); step(2, &none);
 		press(IN_A);
 		CHECK(g.ui == UI_DIALOG && g.dlgN > 3, "Mira spricht");
+		{ int lumiSpeaks = 0; for (int i = 0; i < g.dlgN; i++) if (g.dlgSp[i] == SPK_LUMI) lumiSpeaks = 1; CHECK(lumiSpeaks, "Lumi spricht fuer Kael"); }
 		while (g.ui == UI_DIALOG) game_dialog_next();
 	}
+	// Lumi um Rat fragen
+	{ game_lumi_talk(); CHECK(g.ui == UI_DIALOG && g.dlgSp[0] == SPK_LUMI, "Lumi gibt einen Hinweis"); while (g.ui == UI_DIALOG) game_dialog_next(); }
 	// Rolle (A antippen) und Rennen (A halten)
 	{
 		placeAt(31, 34, PI); step(5, &none);
@@ -180,7 +193,7 @@ int main(void) {
 	game_close_ui();
 	// Tod und Glut
 	{
-		game_new();
+		game_new(); skipCut();
 		g.sv.glut = 500;
 		placeAt(31, 34, 0);
 		player_damage(9999, v3add(g.pl.p, v3(0, 0, 1)), 1, 0);
@@ -192,7 +205,7 @@ int main(void) {
 		if (dr) { g.pl.p = dr->p; step(5, &none); CHECK(g.sv.glut == 500, "Glut zurueckgewonnen"); }
 	}
 	// Zufallstests auf allen Karten
-	for (int m = 0; m < MAP_COUNT; m++) { game_new(); fuzz(m, 90, 100 + m); }
+	for (int m = 0; m < MAP_COUNT; m++) { game_new(); skipCut(); fuzz(m, 90, 100 + m); }
 	printf("\n%s (%d Fehler)\n", fails ? "FEHLGESCHLAGEN" : "ALLES OK", fails);
 	return fails ? 1 : 0;
 }

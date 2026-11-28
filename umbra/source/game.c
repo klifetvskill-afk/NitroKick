@@ -235,6 +235,10 @@ void game_enter_map(int map, int idx, int mode) {
 	game_big(g_lv.def->name);
 	audio_music(g_lv.def->music);
 	g.newArea = 1;
+	g.interact = -1; g.interactKind = 0;
+	g.lumi.hint = 1;
+	g.lumi.p = v3add(g.pl.p, v3(0, 2.0f, 0)); g.lumi.v = v3(0, 0, 0);
+	for (int i = 0; i < 10; i++) g.lumi.trail[i] = g.lumi.p;
 }
 
 // ------------------------------------------------------------------ Neues Spiel / Laden
@@ -245,10 +249,22 @@ void game_new(void) {
 	s->vit = s->end = s->str = 1; s->level = 1;
 	s->flasks = s->flasksMax = 3;
 	s->shrineMap = MAP_OVER; s->shrineIdx = 0;
-	s->lit[MAP_OVER] = 1;
 	g.pl.hp = game_max_hp(); g.pl.sta = game_max_sta();
 	game_enter_map(MAP_OVER, 0, SP_START);
 	g.bigT = 0;
+	// Erwachen: Kael kniet am Dorfschrein (der dem Start naechste), Lumi erscheint
+	{
+		Obj* s2 = NULL; float best = 1e9f;
+		for (int i = 0; i < g.nob; i++) if (g.ob[i].type == O_SHRINE && distXZ(g.ob[i].p, g.pl.p) < best) { best = distXZ(g.ob[i].p, g.pl.p); s2 = &g.ob[i]; }
+		if (s2) {
+			s->shrineIdx = s2->param;
+			s->lit[MAP_OVER] = 1u << s2->param;
+			g.pl.p = v3add(s2->p, v3(0, 0, 1.7f)); g.pl.p.y = lvl_ground(g.pl.p.x, g.pl.p.z); g.pl.yaw = PI;
+			g.lumi.p = v3add(s2->p, v3(0, 1.6f, 0));
+		}
+		g.cut = 1; g.cutT = 0; g.cutStage = 0;
+		g.pl.st = PS_REST;
+	}
 }
 
 void game_continue(void) {
@@ -306,10 +322,151 @@ void game_dialog_next(void) {
 	audio_play(SFX_CLICK, 0.4f);
 }
 
-static void startDialog(int speaker, const char** lines, int n) {
-	g.dlgN = n > 12 ? 12 : n;
-	for (int i = 0; i < g.dlgN; i++) g.dlg[i] = lines[i];
-	g.dlgI = 0; g.dlgSpeaker = speaker; g.ui = UI_DIALOG;
+static void startDialog(const char** lines, const int* speakers, int n) {
+	if (n <= 0) return;
+	g.dlgN = n > 16 ? 16 : n;
+	for (int i = 0; i < g.dlgN; i++) { g.dlg[i] = lines[i]; g.dlgSp[i] = speakers[i]; }
+	g.dlgI = 0; g.dlgSpeaker = speakers[0]; g.ui = UI_DIALOG;
+	if (speakers[0] == SPK_LUMI) audio_play(SFX_LUMI_TALK, 0.6f);
+}
+
+// ------------------------------------------------------------------ Lumi, der Lichtfunke
+void lumi_say(const char* m) {
+	if (!m) return;
+	snprintf(g.lumi.say, sizeof g.lumi.say, "%s", m);
+	g.lumi.sayT = 4.5f;
+	audio_play(SFX_LUMI, 0.7f);
+}
+
+static int nearObj(int type, float r, int needState) {
+	for (int i = 0; i < g.nob; i++) {
+		Obj* o = &g.ob[i];
+		if (!o->alive || o->type != type) continue;
+		if (needState >= 0 && o->state != needState) continue;
+		if (distXZ(o->p, g.pl.p) < r) return 1;
+	}
+	return 0;
+}
+
+void game_lumi_talk(void) {
+	const char* lines[8]; int sp[8];
+	int ctx = LC_NONE;
+	if (g.pl.hp < game_max_hp() * 0.3f) ctx = LC_LOWHP;
+	else if (nearObj(O_BOSSDOOR, 7, 0)) ctx = LC_BOSS_DOOR;
+	else if (nearObj(O_EYE, 14, 0)) ctx = LC_EYE;
+	else if (game_has(IT_HOOK) && nearObj(O_HOOK, 12, -1)) ctx = LC_HOOK;
+	else if (nearObj(O_CRACK, 8, -1)) ctx = LC_CRACK;
+	else if (nearObj(O_BLOCK, 8, -1) && nearObj(O_PLATE, 14, 0)) ctx = LC_BLOCK;
+	else if (g.sv.map != MAP_OVER && g.sv.keys[g.sv.map] > 0 && nearObj(O_DOOR, 60, 0)) ctx = LC_KEY;
+	int n = story_lumi(&g.sv, g.sv.map, ctx, lines, sp);
+	g.lumi.hint = 0;
+	startDialog(lines, sp, n);
+}
+
+static V3 actorHead(const Actor* a) {
+	if (a->head.y != 0 || a->head.x != 0) return a->head;
+	return v3add(a->p, v3(0, actor_height(a) * 0.85f, 0));
+}
+
+static void lumiUpdate(float dt) {
+	Player* p = &g.pl;
+	float t = (g.lumi.t += dt);
+	if (g.lumi.sayT > 0) g.lumi.sayT -= dt;
+	if (g.lumi.chimeT > 0) g.lumi.chimeT -= dt;
+	V3 head = v3add(p->p, v3(0, 1.5f * HERO_SCALE, 0));
+	V3 fwd = v3(sinf(p->yaw), 0, cosf(p->yaw)), right = v3(-cosf(p->yaw), 0, sinf(p->yaw));
+	V3 tgt = v3add(head, v3add(v3scale(right, -0.55f + 0.15f * sinf(t * 1.3f)), v3add(v3scale(fwd, -0.2f + 0.18f * cosf(t * 0.9f)), v3(0, 0.38f + 0.12f * sinf(t * 2.1f), 0))));
+	unsigned col = 0xB8ECFF;
+	float k = 26;
+	V3 toCam = v3norm(v3sub(g.cam.eye, head));
+	if (g.cut && g.cutStage == 0) {
+		Obj* s = NULL;
+		for (int i = 0; i < g.nob; i++) if (g.ob[i].type == O_SHRINE && g.ob[i].param == g.sv.shrineIdx) { s = &g.ob[i]; break; }
+		if (s && g.cutT < 2.8f) { tgt = v3add(s->p, v3(sinf(t * 2) * 0.3f, 1.6f + sinf(t * 3) * 0.1f, cosf(t * 2) * 0.3f)); k = 40; }
+		else { tgt = v3add(head, v3(sinf(t * 2.5f) * 0.5f, 0.3f + sinf(t * 4) * 0.1f, cosf(t * 2.5f) * 0.5f)); k = 14; }
+	} else if (g.ui == UI_DIALOG && g.dlgI < g.dlgN) {
+		int sp = g.dlgSp[g.dlgI];
+		if (sp == SPK_LUMI) { tgt = v3add(head, v3add(v3scale(toCam, 0.55f), v3(0.25f * sinf(t * 3), 0.12f + 0.08f * sinf(t * 5), 0))); col = 0xD8F6FF; k = 34; }
+		else if (g.interact >= 0 && g.interactKind == 5) {
+			V3 nh = actorHead(&g.act[g.interact]);
+			tgt = v3add(v3lerp(head, nh, 0.35f), v3(0, 0.4f + 0.06f * sinf(t * 3), 0));
+		}
+	} else if (g.lumi.sayT > 0) {
+		tgt = v3add(head, v3add(v3scale(toCam, 0.6f), v3(0.2f * sinf(t * 3), 0.15f + 0.08f * sinf(t * 6), 0)));
+		col = 0xFFE6A0; k = 32;
+	} else if (p->lock >= 0 && g.act[p->lock].alive) {
+		V3 h = actorHead(&g.act[p->lock]);
+		float up = g.act[p->lock].type == A_COLOSSUS ? 1.5f : (g.act[p->lock].type == A_STAG ? 1.2f : 0.55f);
+		tgt = v3add(h, v3(0.3f * sinf(t * 4), up + 0.1f * sinf(t * 6), 0.3f * cosf(t * 4)));
+		col = 0xFF9A78; k = 30;
+	} else if (g.interact >= 0 && g.interactKind != 5) {
+		V3 o = g.ob[g.interact].p;
+		tgt = v3add(o, v3(0.4f * sinf(t * 2.5f), 1.7f + 0.1f * sinf(t * 4), 0.4f * cosf(t * 2.5f)));
+		col = 0xFFE090;
+	} else if (g.lumi.hint) {
+		col = col_mix(0xB8ECFF, 0xFFD870, 0.5f + 0.5f * sinf(t * 5));
+	}
+	// Federbewegung
+	V3 acc = v3sub(v3scale(v3sub(tgt, g.lumi.p), k), v3scale(g.lumi.v, 7.5f));
+	g.lumi.v = v3mad(g.lumi.v, acc, dt);
+	g.lumi.p = v3mad(g.lumi.p, g.lumi.v, dt);
+	if (v3len(v3sub(g.lumi.p, head)) > 30) { g.lumi.p = v3add(head, v3(0, 0.5f, 0)); g.lumi.v = v3(0, 0, 0); }
+	g.lumi.col = col_mix(g.lumi.col ? g.lumi.col : col, col, fminf(1, dt * 6));
+	for (int i = 9; i > 0; i--) g.lumi.trail[i] = g.lumi.trail[i - 1];
+	g.lumi.trail[0] = g.lumi.p;
+	if (frand() < dt * 14) fx_part(g.lumi.p, v3(frs() * 0.3f, -0.2f - frand() * 0.3f, frs() * 0.3f), g.lumi.col, 0.05f, 0.7f, 1, 0.5f);
+	// Hinweis: bei Gefahr meldet sich Lumi von selbst
+	if (p->hp > 0 && p->hp < game_max_hp() * 0.25f && g.lumi.chimeT <= 0 && g.ui == UI_NONE) {
+		const char* l[2]; int sp[2];
+		story_lumi(&g.sv, g.sv.map, LC_LOWHP, l, sp);
+		lumi_say(l[0]);
+		g.lumi.chimeT = 45;
+	}
+	static int lastLock = -1;
+	if (p->lock >= 0 && p->lock != lastLock) {
+		int ty = g.act[p->lock].type;
+		if (ty < 32 && !(g.seenEnemy & (1u << ty)) && story_enemy_tip(ty)) { g.seenEnemy |= 1u << ty; lumi_say(story_enemy_tip(ty)); }
+	}
+	lastLock = p->lock;
+}
+
+// ------------------------------------------------------------------ Zwischensequenz: Erwachen am Schrein
+static void cutUpdate(float dt) {
+	Player* p = &g.pl;
+	g.cutT += dt;
+	Obj* s = NULL;
+	for (int i = 0; i < g.nob; i++) if (g.ob[i].type == O_SHRINE && g.ob[i].param == g.sv.shrineIdx) { s = &g.ob[i]; break; }
+	V3 base = s ? s->p : p->p;
+	V3 kael = v3add(p->p, v3(0, 0.8f, 0));
+	switch (g.cutStage) {
+	case 0: {
+		p->st = PS_REST; p->t = 1;
+		float u = smooth01((g.cutT - 0.5f) / 3.5f);
+		const Theme* th = g_lv.th;
+		V3 sky = v3add(base, v3(th->sunX * 40, 12 + th->sunY * 40, th->sunZ * 40));
+		V3 e0 = v3add(base, v3(2, 3, 9)), e1 = v3add(p->p, v3(sinf(p->yaw - 0.7f) * 3.0f, 1.5f, cosf(p->yaw - 0.7f) * 3.0f));
+		g.cam.eye = v3lerp(e0, e1, u);
+		g.cam.target = v3lerp(sky, kael, u);
+		g.cam.fov = 58;
+		if (g.cutT > 2.8f && g.cutT - dt <= 2.8f) audio_play(SFX_LUMI, 0.8f);
+		if (g.cutT > 4.6f) {
+			const char* l[8]; int sp[8];
+			int n = story_wake(l, sp);
+			startDialog(l, sp, n);
+			g.cutStage = 1; g.cutT = 0;
+		}
+	} break;
+	case 1:
+		if (g.ui != UI_DIALOG) { g.cutStage = 2; g.cutT = 0; p->st = PS_MOVE; p->t = 0; audio_play(SFX_V_ROLL, 0.5f); }
+		break;
+	case 2: {
+		float u = smooth01(g.cutT / 1.4f);
+		V3 e = v3sub(v3add(p->p, v3(0, 1.55f, 0)), v3(sinf(p->yaw) * 5.4f, -2.0f, cosf(p->yaw) * 5.4f));
+		g.cam.eye = v3lerp(g.cam.eye, e, u * 0.2f + 0.02f);
+		g.cam.target = v3lerp(g.cam.target, v3add(p->p, v3(0, 1.55f, 0)), u * 0.2f + 0.02f);
+		if (g.cutT > 1.5f) { g.cut = 0; g.cam.yaw = p->yaw; g.cam.pitch = 0.32f; g.cam.dist = 5.4f; g.lumi.hint = 1; }
+	} break;
+	}
 }
 
 // ------------------------------------------------------------------ Gegenstaende
@@ -372,10 +529,10 @@ void game_do_interact(void) {
 	if (g.interact < 0) return;
 	if (g.interactKind == 5) {
 		Actor* a = &g.act[g.interact];
-		const char* lines[12];
-		int n = story_npc(a->npc, &g.sv, lines);
+		const char* lines[16]; int sp[16];
+		int n = story_npc(a->npc, &g.sv, lines, sp);
 		a->yaw = yawTo(a->p, p->p);
-		startDialog(a->npc, lines, n);
+		startDialog(lines, sp, n);
 		return;
 	}
 	Obj* o = &g.ob[g.interact];
@@ -791,6 +948,13 @@ void game_update(float dt, const Input* in) {
 			g.fadeDir = -1;
 		}
 		if (g.fadeDir < 0 && g.fade <= 0) g.fadeDir = 0;
+	}
+	lumiUpdate(dt);
+	if (g.cut) {
+		cutUpdate(dt);
+		partUpdate(dt);
+		objectsUpdate(dt);
+		return;
 	}
 	if (g.ui == UI_DIALOG || g.ui == UI_REST || g.ui == UI_ITEMGET || g.ui == UI_ENDING) {
 		partUpdate(dt);

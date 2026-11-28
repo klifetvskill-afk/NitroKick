@@ -102,6 +102,9 @@ typedef struct {
 	int itemGet;                       // gezeigtes Item bei UI_ITEMGET
 	int newArea;
 	V3 plHead;
+	struct { V3 p, v, trail[10]; float t, chimeT, sayT; int mode, hint; unsigned col; char say[96]; } lumi;
+	int cut; float cutT; int cutStage;   // Zwischensequenz (1 = Erwachen)
+	int seenEnemy;                       // Bitmaske: Gegnertyp schon kommentiert
 } Game;
 
 extern Game g;
@@ -128,6 +131,8 @@ int game_has(int item);
 const char* game_item_name(int it);
 int game_shrine_lit(int map, int idx);
 void game_close_ui(void);
+void game_lumi_talk(void);           // Lumi um Rat fragen
+void lumi_say(const char* m);        // kurzer Kommentar von Lumi (ohne Dialogfenster)
 
 // intern (zwischen game.c, player.c, enemy.c)
 void fx_burst(V3 p, int n, unsigned col, float speed, float size, float life, int add, float grav);

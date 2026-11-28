@@ -31,8 +31,21 @@ int main(int argc, char** argv) {
 	models_init();
 	Input none; memset(&none, 0, sizeof(none));
 	game_new();
-	step(30, &none);
+	// Zwischensequenz: Erwachen
+	for (int f = 0; f < 60 * 2; f++) game_update(1 / 60.0f, &none);
+	shot("cut_sky");
+	for (int f = 0; f < 60 * 2 + 30; f++) game_update(1 / 60.0f, &none);
+	shot("cut_wake");
+	while (g.cut) { game_update(1 / 60.0f, &none); if (g.ui == UI_DIALOG) game_dialog_next(); }
+	step(60, &none);
 	shot("over_start");
+	// Lumi aus der Naehe
+	g.cam.target = v3add(g.pl.p, v3(0, 1.4f, 0));
+	g.cam.eye = v3add(g.pl.p, v3(-1.2f, 1.9f, -2.2f));
+	g.cam.fov = 45;
+	g.lumi.p = v3add(g.pl.p, v3(-0.5f, 1.85f, -0.3f));
+	for (int k = 0; k < 10; k++) g.lumi.trail[k] = v3add(g.lumi.p, v3(0.06f * k, -0.03f * k, 0.05f * k));
+	shot("lumi_close");
 	// Blick Richtung Turm
 	g.cam.yaw = PI; g.cam.pitch = 0.15f; step(20, &none); shot("over_tower");
 	placeAt(10, 22, PI * 0.8f); step(30, &none); shot("over_forest");

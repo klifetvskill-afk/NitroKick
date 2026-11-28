@@ -111,6 +111,22 @@ static void drawSky(const Theme* th) {
 // --------------------------------------------------------------------- Objekte
 static unsigned objLight(V3 p) { return lvl_light_at(p); }
 
+// Flamme aus weichen, flackernden Lichtkugeln (wirkt aus jedem Winkel rund)
+static void flameAt(V3 base, float size, int seed, int cold) {
+	float t = g.time * 1.0f + seed * 0.37f;
+	for (int k = 0; k < 6; k++) {
+		float u = k / 6.0f;
+		float h = (0.06f + u * 0.62f) * size;
+		float r = (0.3f * (1 - u * 0.75f) + 0.04f * sinf(t * 17 + k * 2.1f)) * size;
+		V3 p = v3add(base, v3(sinf(t * 7 + k * 1.3f) * 0.05f * size * u, h, cosf(t * 6 + k) * 0.05f * size * u));
+		unsigned c = cold ? col_mix(0xC0D0FF, 0x6040FF, u) : (u < 0.3f ? col_mix(0xFFF4C0, 0xFFC050, u / 0.3f) : col_mix(0xFFB040, 0xFF4010, (u - 0.3f) / 0.7f));
+		billboard(p, r, c, 0.85f - u * 0.45f);
+	}
+	// Funkenflug
+	float e = fmodf(t * 1.3f, 1.0f);
+	billboard(v3add(base, v3(sinf(seed + floorf(t * 1.3f)) * 0.2f * size, (0.5f + e * 1.2f) * size, cosf(seed * 3 + floorf(t * 1.3f)) * 0.2f * size)), 0.04f * size, cold ? 0xA080FF : 0xFFB060, 1 - e);
+}
+
 static int openSide(int cx, int cz) {
 	const int dx[4] = { 0, 1, 0, -1 }, dz[4] = { 1, 0, -1, 0 };
 	for (int k = 0; k < 4; k++) if (lvl_is_floorlike(lvl_cell(cx + dx[k], cz + dz[k])->type)) return k;
@@ -172,17 +188,15 @@ static void drawObjects(void) {
 			m = m4trsY(o->p, 0, 1);
 			gfx_draw(&g_om[OM_SHRINE], &m, L, 1, 1);
 			int lit = game_shrine_lit(g.sv.map, o->param);
-			M4 f = m4trsY(v3add(o->p, v3(0, 1.32f, 0)), g.time * 3, lit ? 1.4f + 0.15f * sinf(g.time * 9) : 0.5f);
-			gfx_mode(GM_ADD); gfx_draw(&g_om[OM_FLAME], &f, lit ? 0xFFFFFF : 0x6060A0, 1, 0); gfx_mode(GM_OPAQUE);
-			billboard(v3add(o->p, v3(0, 1.6f, 0)), lit ? 1.6f : 0.6f, 0xFFA040, lit ? 0.5f : 0.2f);
+			flameAt(v3add(o->p, v3(0, 1.3f, 0)), lit ? 1.0f : 0.45f, o->cx * 7 + o->cz, !lit);
+			billboard(v3add(o->p, v3(0, 1.6f, 0)), lit ? 1.5f : 0.6f, 0xFFA040, lit ? 0.35f : 0.15f);
 		} break;
 		case O_POT: m = m4trsY(o->p, o->cx * 1.3f, 1); gfx_draw(&g_om[OM_POT], &m, L, 1, 1); break;
 		case O_HOOK: m = m4trsY(o->p, 0, 1); gfx_draw(&g_om[OM_HOOKPOST], &m, L, 1, 1); billboard(v3add(o->p, v3(0, 2.4f, 0)), 0.45f, 0xFFD060, 0.35f + 0.2f * sinf(g.time * 3)); break;
 		case O_BRAZIER: {
 			m = m4trsY(o->p, 0, 1); gfx_draw(&g_om[OM_BRAZIER], &m, L, 1, 1);
-			M4 f = m4trsY(v3add(o->p, v3(0, 1.3f, 0)), g.time * 2 + o->cx, 1.3f + 0.2f * sinf(g.time * 11 + o->cz));
-			gfx_mode(GM_ADD); gfx_draw(&g_om[OM_FLAME], &f, 0xFFFFFF, 1, 0); gfx_mode(GM_OPAQUE);
-			billboard(v3add(o->p, v3(0, 1.6f, 0)), 1.3f, 0xFF7020, 0.35f);
+			flameAt(v3add(o->p, v3(0, 1.3f, 0)), 0.9f, o->cx * 7 + o->cz, g_lv.id == MAP_TOWER);
+			billboard(v3add(o->p, v3(0, 1.6f, 0)), 1.3f, g_lv.id == MAP_TOWER ? 0x9050FF : 0xFF7020, 0.3f);
 		} break;
 		case O_WARP: {
 			int k = openSide(o->cx, o->cz);
@@ -498,6 +512,46 @@ static void drawWarnings(void) {
 	}
 }
 
+// --------------------------------------------------------------------- Lumi
+static void drawLumi(void) {
+	V3 c = g.lumi.p;
+	if (c.x == 0 && c.z == 0) return;
+	float t = g.lumi.t;
+	unsigned col = g.lumi.col ? g.lumi.col : 0xB8ECFF;
+	int talking = (g.ui == UI_DIALOG && g.dlgI < g.dlgN && g.dlgSp[g.dlgI] == SPK_LUMI) || g.lumi.sayT > 0;
+	float open = 0.55f + 0.25f * sinf(t * 3) + (talking ? 0.35f + 0.2f * sinf(t * 14) : 0);
+	// Lichtbaender als Schweif
+	for (int side = -1; side <= 1; side += 2) {
+		V3 prev = c;
+		for (int k = 1; k < 10; k++) {
+			V3 q = g.lumi.trail[k];
+			float w = 0.03f * (1 - k / 10.0f);
+			V3 off = v3add(v3scale(s_right, side * (0.05f + 0.02f * sinf(t * 6 + k)) * (1 - k / 12.0f)), v3scale(s_up, 0.02f * sinf(t * 5 + k * 0.7f)));
+			V3 a = v3add(prev, off), b = v3add(q, off);
+			float a0 = 0.7f * (1 - (k - 1) / 10.0f), a1 = 0.7f * (1 - k / 10.0f);
+			dquad(v3sub(a, v3scale(s_up, w)), v3sub(b, v3scale(s_up, w)), v3add(b, v3scale(s_up, w)), v3add(a, v3scale(s_up, w)), col, a0, a1, a1, a0);
+			prev = q;
+		}
+	}
+	billboard(c, 0.32f + 0.04f * sinf(t * 7), col, 0.3f);
+	billboard(c, 0.09f, 0xFFFFFF, 0.95f);
+	flush(GM_ADD);
+	gfx_mode(GM_ADD);
+	M4 core = m4trsY(c, t, 1 + 0.15f * sinf(t * 9));
+	gfx_draw(&g_om[OM_LUMI], &core, 0xFFFFFF, 1, 0);
+	for (int k = 0; k < 5; k++) {
+		M4 base = m4trsY(v3sub(c, v3(0, 0.03f, 0)), t * 1.1f + k * 2 * PI / 5, 1.1f);
+		M4 r = m4rotX(open);
+		M4 m = m4mul(&base, &r);
+		gfx_draw(&g_om[OM_LUMIWING], &m, col, 0.9f, 0);
+		M4 base2 = m4trsY(v3sub(c, v3(0, 0.03f, 0)), -t * 0.8f + k * 2 * PI / 5 + 0.6f, 0.75f);
+		M4 r2 = m4rotX(PI - open * 0.8f);
+		M4 m2 = m4mul(&base2, &r2);
+		gfx_draw(&g_om[OM_LUMIWING], &m2, col_mix(col, 0xFFFFFF, 0.4f), 0.6f, 0);
+	}
+	gfx_mode(GM_OPAQUE);
+}
+
 // --------------------------------------------------------------------- Hauptfunktion
 void render_world(void) {
 	const Theme* th = g_lv.th;
@@ -531,6 +585,7 @@ void render_world(void) {
 	drawActors();
 	drawProj();
 	drawWarnings();
+	drawLumi();
 	// Lava (selbstleuchtend, pulsierend) und Wasser (transparent)
 	float pul = 0.85f + 0.15f * sinf(g.time * 2.2f);
 	for (int i = 0; i < NCH * NCH; i++) {

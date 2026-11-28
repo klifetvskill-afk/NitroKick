@@ -49,6 +49,7 @@ int player_damage(float dmg, V3 from, int unblockable, float knock) {
 	if (p->hp <= 0) {
 		p->hp = 0; p->st = PS_DEAD; p->t = 0; p->lock = -1;
 		audio_play(SFX_DIE, 1.0f);
+		audio_play(SFX_V_DIE, 0.9f);
 		g.sv.deaths++;
 		g.sv.dropMap = g.sv.map; g.sv.dropAmt = g.sv.glut;
 		V3 dp = p->onGround ? p->p : p->safe;
@@ -58,6 +59,7 @@ int player_damage(float dmg, V3 from, int unblockable, float knock) {
 		return 0;
 	}
 	audio_play(SFX_HURT, 0.9f);
+	audio_play(SFX_V_HURT, 0.85f);
 	p->st = knock > 5 ? PS_KNOCK : PS_HURT; p->t = 0; p->combo = 0;
 	p->iframe = knock > 5 ? 0.9f : 0.25f;
 	return 0;
@@ -133,6 +135,10 @@ static void startAttack(int combo) {
 	Player* p = &g.pl;
 	p->st = PS_ATK; p->t = 0; p->combo = combo; p->buffered = 0;
 	p->sta -= 14; p->staDelay = 0.55f;
+	// Kampfschrei (nicht bei jedem Hieb, sonst nervt es)
+	{ static unsigned r = 7; r = r * 1103515245u + 12345u; int k = (r >> 16) % 10;
+	  if (combo == 2) audio_play(SFX_V_ATK3, 0.85f);
+	  else if (k < 7) audio_play(k < 4 ? SFX_V_ATK1 : SFX_V_ATK2, 0.75f); }
 	if (p->lock >= 0) p->yaw = yawTo(p->p, g.act[p->lock].p);
 }
 
@@ -146,6 +152,7 @@ static void startRoll(V3 dir) {
 	p->yaw = p->aimYaw;
 	p->sta -= 18; p->staDelay = 0.55f;
 	audio_play(SFX_ROLL, 0.6f);
+	{ static int k; if ((++k & 1) == 0) audio_play(SFX_V_ROLL, 0.6f); }
 }
 
 static int riposteCandidate(void) {
@@ -317,6 +324,7 @@ void player_update(float dt, const Input* in) {
 			} else if (p->sta > 0) startAttack(0);
 		} else if ((in->down & IN_ZR) && p->sta > 0) {
 			p->st = PS_HEAVY; p->t = 0; p->sta -= 28; p->staDelay = 0.7f;
+			audio_play(SFX_V_HEAVY, 0.85f);
 			if (p->lock >= 0) p->yaw = yawTo(p->p, g.act[p->lock].p);
 		} else if (in->down & IN_X) {
 			if (g.sv.flasks > 0) { p->st = PS_DRINK; p->t = 0; }
@@ -355,7 +363,7 @@ void player_update(float dt, const Input* in) {
 		p->charge = p->t;
 		if (p->t > 0.45f && ((int)(p->t * 20) & 1)) fx_part(p->tip, v3(0, 0.5f, 0), 0xA0D0FF, 0.15f, 0.3f, 1, 0);
 		if (!(in->held & IN_B) || p->t > 1.4f) {
-			if (p->t >= 0.42f) { p->st = PS_SPIN; p->t = 0; p->sta -= 22; p->staDelay = 0.8f; p->hitId++; s_objHitDone = 0; audio_play(SFX_HEAVY, 0.8f); }
+			if (p->t >= 0.42f) { p->st = PS_SPIN; p->t = 0; p->sta -= 22; p->staDelay = 0.8f; p->hitId++; s_objHitDone = 0; audio_play(SFX_HEAVY, 0.8f); audio_play(SFX_V_SPIN, 0.9f); }
 			else { p->st = PS_ATK; p->combo = 0; p->t = W_UP[0] - 0.01f; }
 		}
 		if (mag > 0.1f) { p->yaw = turnTo(p->yaw, atan2f(mv.x, mv.z), dt * 6); vel = v3scale(mv, 1.2f); }
@@ -426,6 +434,7 @@ void player_update(float dt, const Input* in) {
 			proj_spawn(PR_BOMB, from, v3(sinf(p->yaw) * dist * 0.75f, 5.0f, cosf(p->yaw) * dist * 0.75f), 0, 0);
 			g.sv.bombs--;
 			audio_play(SFX_FUSE, 0.7f);
+			audio_play(SFX_V_ATK2, 0.6f);
 		}
 		if (p->t > 0.5f) { p->st = PS_MOVE; p->t = 0; }
 		break;
@@ -492,6 +501,7 @@ void player_update(float dt, const Input* in) {
 			p->hitId++;
 			a->hitId = p->hitId;
 			enemy_damage(a, player_damage_out() * 4.2f, 999, p->p, 4);
+			audio_play(SFX_V_HEAVY, 0.9f);
 			g.hitstop = 0.18f; g.cam.shake = 0.4f;
 			audio_play(SFX_HEAVY, 1.0f);
 			fx_burst(v3add(a->p, v3(0, 1.2f, 0)), 26, 0xB02020, 4, 0.2f, 0.8f, 0, 9);
