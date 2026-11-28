@@ -26,7 +26,7 @@
 
 ![QR-Code fuer FBI](meta/qr_fbi.png)
 
-Download-Link: https://github.com/klifetvskill-afk/nitrokick/releases/latest/download/NitroKick.cia
+Download-Link: https://github.com/klifetvskill-afk/NitroKick/releases/latest/download/NitroKick.cia
 
 Falls der QR-Download nicht klappt: `NitroKick.cia` von der Releases-Seite auf die SD-Karte kopieren und in FBI über **SD → Datei → Install CIA** installieren. Alternativ läuft auch `NitroKick.3dsx` über den Homebrew Launcher.
 
@@ -50,7 +50,7 @@ Benötigt [devkitPro](https://devkitpro.org) mit `3ds-dev` (devkitARM, libctru, 
 make          # NitroKick.3dsx
 make cia      # NitroKick.cia (braucht makerom, optional bannertool)
 ```
-GitHub Actions baut bei jedem Push automatisch `.3dsx` und `.cia`. Ein Tag `v*` erzeugt ein Release.
+GitHub Actions baut bei jedem Push automatisch `.3dsx` und `.cia`. Jeder Push auf `main` veröffentlicht automatisch ein neues Release.
 
 ### Tests am PC
 Die Spiellogik ist plattformunabhängig und lässt sich ohne 3DS testen:

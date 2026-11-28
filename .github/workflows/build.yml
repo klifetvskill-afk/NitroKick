@@ -46,9 +46,16 @@ jobs:
             NitroKick.3dsx
 
       - name: Release veroeffentlichen
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          name: NitroKick ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          body: |
+            Installation per FBI: Remote Install -> Scan QR Code (QR-Code im README).
+            Oder NitroKick.cia auf die SD-Karte kopieren und mit FBI installieren.
           files: |
             NitroKick.cia
             NitroKick.3dsx
