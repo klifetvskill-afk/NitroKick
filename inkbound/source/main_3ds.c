@@ -55,75 +55,105 @@ static uint32_t translate_keys(u32 k) {
 	return b;
 }
 
+/* render targets: plain screen targets and 2x2 super-sampled ones (option) */
+static C3D_RenderTarget *s_topL, *s_topR, *s_bot, *s_aaL, *s_aaR;
+static int s_aaOn = -1;
+
+static void set_aa(int on) {
+	if (on == s_aaOn) return;
+	const u32 plain = GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |
+		GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) | GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO);
+	const u32 aa = (plain & ~GX_TRANSFER_SCALING(3)) | GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_XY);
+	if (on) { C3D_RenderTargetSetOutput(s_aaL, GFX_TOP, GFX_LEFT, aa); C3D_RenderTargetSetOutput(s_aaR, GFX_TOP, GFX_RIGHT, aa); }
+	else { C3D_RenderTargetSetOutput(s_topL, GFX_TOP, GFX_LEFT, plain); C3D_RenderTargetSetOutput(s_topR, GFX_TOP, GFX_RIGHT, plain); }
+	s_aaOn = on;
+}
+
+static void begin_scene(C3D_RenderTarget* t, float scale, u32 clear) {
+	C2D_TargetClear(t, clear);
+	C2D_SceneBegin(t);
+	C2D_ViewReset();
+	if (scale != 1) C2D_ViewScale(scale, scale);
+}
+
 int main(void) {
 	osSetSpeedupEnable(true); /* 804 MHz + L2 cache on New 3DS / New 2DS XL */
 	gfxInitDefault();
 	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 4);
 	C2D_Init(40000); /* ~240k vertices: spline vector art + stereo 3D */
 	C2D_Prepare();
-	/* 2x2 super-sampling: render into double size targets, the display transfer
-	 * engine averages every 2x2 block -> smooth, anti-aliased ink lines */
-	const u32 aaFlags = GX_TRANSFER_FLIP_VERT(0) | GX_TRANSFER_OUT_TILED(0) | GX_TRANSFER_RAW_COPY(0) |
-		GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGB8) |
-		GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_XY);
-	C3D_RenderTarget* topL = C3D_RenderTargetCreate(480, 800, GPU_RB_RGBA8, -1);
-	C3D_RenderTarget* topR = C3D_RenderTargetCreate(480, 800, GPU_RB_RGBA8, -1);
-	C3D_RenderTarget* bot = C3D_RenderTargetCreate(480, 640, GPU_RB_RGBA8, -1);
-	C3D_RenderTargetSetOutput(topL, GFX_TOP, GFX_LEFT, aaFlags);
-	C3D_RenderTargetSetOutput(topR, GFX_TOP, GFX_RIGHT, aaFlags);
-	C3D_RenderTargetSetOutput(bot, GFX_BOTTOM, GFX_LEFT, aaFlags);
+	s_topL = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
+	s_topR = C2D_CreateScreenTarget(GFX_TOP, GFX_RIGHT);
+	s_bot = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
+	s_aaL = C3D_RenderTargetCreate(480, 800, GPU_RB_RGBA8, -1);
+	s_aaR = C3D_RenderTargetCreate(480, 800, GPU_RB_RGBA8, -1);
 	gfx3ds_init();
 	audio_init();
 	game_init();
+	set_aa((g_save.stereo3d & 2) != 0);
 
 	u64 lastTime = osGetTime();
-	float fps = 60; int frames = 0;
-	int quitHold = 0;
+	int frames = 0, quitHold = 0;
 	char fpsText[32] = "";
+	/* fixed time step: the game always advances 60 steps per second; if a
+	 * frame takes longer to draw, several steps are run before the next one */
+	const u64 STEP = SYSCLOCK_ARM11 / 60;
+	u64 lastTick = svcGetSystemTick();
+	s64 acc = 0;
 
 	while (aptMainLoop()) {
 		hidScanInput();
 		u32 held = hidKeysHeld();
 		touchPosition tp; hidTouchRead(&tp);
-		input_update(translate_keys(held), (held & KEY_TOUCH) != 0, tp.px, tp.py);
+		uint32_t raw = translate_keys(held);
 		/* hold START + SELECT for one second to quit to the Homebrew Launcher */
 		if ((held & KEY_START) && (held & KEY_SELECT)) { if (++quitHold > 60) break; } else quitHold = 0;
 
-		game_update();
+		u64 now = svcGetSystemTick();
+		acc += (s64)(now - lastTick); lastTick = now;
+		int steps = (int)((acc + (s64)STEP / 2) / (s64)STEP);
+		if (steps < 1) steps = 1;
+		if (steps > 4) { steps = 4; acc = 0; } else acc -= (s64)steps * (s64)STEP;
+		if (acc < -(s64)STEP) acc = -(s64)STEP;
+		for (int i = 0; i < steps; i++) {
+			input_update(raw, (held & KEY_TOUCH) != 0, tp.px, tp.py); /* presses register once */
+			game_update();
+		}
 		if (G.quitRequest) break;
 
+		set_aa((g_save.stereo3d & 2) != 0);
 		float slider = osGet3DSliderState();
-		int stereo = g_save.stereo3d && slider > 0.01f;
+		int stereo = (g_save.stereo3d & 1) && slider > 0.01f;
 		gfxSet3D(stereo);
+		float sc = s_aaOn ? 2.0f : 1.0f;
+		C3D_RenderTarget* L = s_aaOn ? s_aaL : s_topL;
+		C3D_RenderTarget* R = s_aaOn ? s_aaR : s_topR;
 
 		gfx3ds_frame_begin();
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-		C2D_TargetClear(topL, C2D_Color32(0x1d, 0x16, 0x11, 0xFF));
-		C2D_SceneBegin(topL); C2D_ViewReset(); C2D_ViewScale(2, 2);
+		begin_scene(L, sc, C2D_Color32(0x1d, 0x16, 0x11, 0xFF));
 		gfx3ds_set_eye(stereo ? -slider * 1.5f : 0);
 		game_draw_top(-1);
 		if (stereo) {
-			C2D_TargetClear(topR, C2D_Color32(0x1d, 0x16, 0x11, 0xFF));
-			C2D_SceneBegin(topR); C2D_ViewReset(); C2D_ViewScale(2, 2);
+			begin_scene(R, sc, C2D_Color32(0x1d, 0x16, 0x11, 0xFF));
 			gfx3ds_set_eye(slider * 1.5f);
 			game_draw_top(1);
 		}
 		gfx3ds_set_eye(0);
-		C2D_TargetClear(bot, C2D_Color32(0xf2, 0xe4, 0xc6, 0xFF));
-		C2D_SceneBegin(bot); C2D_ViewReset(); C2D_ViewScale(2, 2);
+		begin_scene(s_bot, 1, C2D_Color32(0xf2, 0xe4, 0xc6, 0xFF));
 		game_draw_bottom();
 		if (g_save.showFps) {
-			gfx_rect(250, 226, 68, 12, C2D_Color32(0, 0, 0, 160));
-			gfx_text(254, 227, 9, C2D_Color32(255, 255, 255, 255), ALIGN_LEFT, fpsText);
+			gfx_rect(236, 226, 82, 12, C2D_Color32(0, 0, 0, 160));
+			gfx_text(240, 227, 9, C2D_Color32(255, 255, 255, 255), ALIGN_LEFT, fpsText);
 		}
 		C3D_FrameEnd(0);
 
 		frames++;
-		u64 now = osGetTime();
-		if (now - lastTime >= 1000) {
-			fps = frames * 1000.0f / (now - lastTime);
-			frames = 0; lastTime = now;
-			snprintf(fpsText, sizeof(fpsText), "%.1f FPS", fps);
+		u64 ms = osGetTime();
+		if (ms - lastTime >= 1000) {
+			float fps = frames * 1000.0f / (ms - lastTime);
+			frames = 0; lastTime = ms;
+			snprintf(fpsText, sizeof(fpsText), "%.0f FPS%s", fps, s_aaOn ? " AA" : "");
 		}
 	}
 	save_write();

@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <time.h>
 #include "../source/game.h"
 #include "../source/player.h"
 #include "../source/boss.h"
@@ -199,6 +200,24 @@ int main(int argc, char** argv) {
 	game_init();
 	if (argc > 2) snprintf(s_dir, sizeof(s_dir), "%s", argv[2]);
 	if (argc > 1 && !strcmp(argv[1], "shots")) { shots(); return 0; }
+	if (argc > 1 && !strcmp(argv[1], "bench")) {
+		/* CPU cost of building one frame (logic + vector tessellation) */
+		g_save.started = 1; g_save.bossBeaten[0] = g_save.bossBeaten[1] = 1;
+		const char* names[3] = { "map", "boss1", "boss5" };
+		for (int sc = 0; sc < 3; sc++) {
+			if (sc == 0) game_change_scene(SC_MAP); else game_start_boss(sc == 1 ? 0 : 4, DIFF_NORMAL);
+			for (int i = 0; i < 200; i++) { input_update(0, 0, 0, 0); game_update(); }
+			soft_target(0);
+			extern int g_softNoRaster;
+			g_softNoRaster = 1;
+			clock_t c0 = clock();
+			for (int i = 0; i < 300; i++) { input_update(0, 0, 0, 0); game_update(); game_draw_top(0); game_draw_bottom(); }
+			double ms = (double)(clock() - c0) * 1000.0 / CLOCKS_PER_SEC / 300;
+			g_softNoRaster = 0;
+			printf("%-6s %.3f ms per frame on this PC (geometry only)\n", names[sc], ms);
+		}
+		return 0;
+	}
 	if (argc > 1 && !strcmp(argv[1], "sheet")) {
 		/* model sheet: Nibs in every pose, 3x size */
 		char p[512];

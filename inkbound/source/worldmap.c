@@ -216,7 +216,7 @@ void map_update(void) {
 	float dx = (float)(g_in.right - g_in.left), dy = (float)(g_in.down - g_in.up);
 	s_moving = dx != 0 || dy != 0;
 	if (s_moving) {
-		float l = sqrtf(dx * dx + dy * dy), sp = 1.5f;
+		float l = sqrtf(dx * dx + dy * dy), sp = 2.4f;
 		float nx = s_px + dx / l * sp, ny = s_py + dy / l * sp;
 		if (walkable(nx, ny)) { s_px = nx; s_py = ny; }
 		else if (walkable(nx, s_py)) s_px = nx;

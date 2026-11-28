@@ -291,7 +291,7 @@ static int s_optOpen, s_optSel, s_optPage, s_waitBind;
 void ui_options_open(void) { s_optOpen = 1; s_optSel = 0; s_optPage = 0; s_waitBind = -1; }
 int ui_options_active(void) { return s_optOpen; }
 
-#define OPT_N 7
+#define OPT_N 8
 static void opt_change(int i, int d) {
 	switch (i) {
 	case 0: g_save.musicVol = (uint8_t)clampi(g_save.musicVol + d, 0, 10); break;
@@ -299,6 +299,7 @@ static void opt_change(int i, int d) {
 	case 2: g_save.stereo3d ^= 1; break;
 	case 3: g_save.grain ^= 1; break;
 	case 4: g_save.showFps ^= 1; break;
+	case 5: g_save.stereo3d ^= 2; break;
 	default: break;
 	}
 	audio_set_volume(g_save.musicVol / 10.0f, g_save.sfxVol / 10.0f);
@@ -310,15 +311,15 @@ void ui_options_update(void) {
 		if (g_in.dirPressedX) { opt_change(s_optSel, g_in.dirPressedX); audio_sfx(SFX_UI_MOVE, 0.4f); }
 		int choose = menu_ok() ? s_optSel : -1;
 		for (int i = 0; i < OPT_N; i++) {
-			float y = 26 + i * 28;
-			if (g_in.touchPressed && g_in.touchY >= y && g_in.touchY < y + 24) {
+			float y = 18 + i * 26;
+			if (g_in.touchPressed && g_in.touchY >= y && g_in.touchY < y + 22) {
 				s_optSel = i;
 				if (i <= 1) opt_change(i, g_in.touchX > 160 ? 1 : -1); else choose = i;
 			}
 		}
-		if (choose >= 2 && choose <= 4) opt_change(choose, 1);
-		if (choose == 5) { s_optPage = 1; s_optSel = 0; audio_sfx(SFX_UI_OK, 0.5f); }
-		if (choose == 6 || menu_back()) { s_optOpen = 0; save_write(); audio_sfx(SFX_UI_BACK, 0.5f); }
+		if (choose >= 2 && choose <= 5) opt_change(choose, 1);
+		if (choose == 6) { s_optPage = 1; s_optSel = 0; audio_sfx(SFX_UI_OK, 0.5f); }
+		if (choose == 7 || menu_back()) { s_optOpen = 0; save_write(); audio_sfx(SFX_UI_BACK, 0.5f); }
 	} else {
 		if (s_waitBind >= 0) {
 			uint32_t newly = g_in.raw & ~g_in.rawPrev;
@@ -364,16 +365,17 @@ void ui_options_draw_bottom(void) {
 	ui_paper_bg();
 	char buf[64];
 	if (s_optPage == 0) {
-		const char* names[OPT_N] = { "Music", "Sound FX", "3D Effect", "Film Grain", "Show FPS", "Controls...", "Back" };
+		const char* names[OPT_N] = { "Music", "Sound FX", "3D Effect", "Film Grain", "Show FPS", "Smooth Edges (slower)", "Controls...", "Back" };
 		for (int i = 0; i < OPT_N; i++) {
-			float y = 26 + i * 28;
-			if (i == s_optSel) gfx_rect(14, y - 2, 292, 24, col_alpha(C_MUSTARD, 0.6f));
+			float y = 18 + i * 26;
+			if (i == s_optSel) gfx_rect(14, y - 2, 292, 22, col_alpha(C_MUSTARD, 0.6f));
 			gfx_text(24, y + 3, 12, C_INK, ALIGN_LEFT, names[i]);
 			buf[0] = 0;
 			if (i == 0 || i == 1) {
 				int v = i == 0 ? g_save.musicVol : g_save.sfxVol;
 				for (int k = 0; k < 10; k++) gfx_rect(170 + k * 13, y + 4, 10, 12, k < v ? C_RED : col_alpha(C_SEPIA, 0.4f));
-			} else if (i == 2) snprintf(buf, sizeof(buf), "%s", g_save.stereo3d ? "ON" : "OFF");
+			} else if (i == 2) snprintf(buf, sizeof(buf), "%s", (g_save.stereo3d & 1) ? "ON" : "OFF");
+			else if (i == 5) snprintf(buf, sizeof(buf), "%s", (g_save.stereo3d & 2) ? "ON" : "OFF");
 			else if (i == 3) snprintf(buf, sizeof(buf), "%s", g_save.grain ? "ON" : "OFF");
 			else if (i == 4) snprintf(buf, sizeof(buf), "%s", g_save.showFps ? "ON" : "OFF");
 			if (buf[0]) gfx_text(296, y + 3, 12, C_INK, ALIGN_RIGHT, buf);

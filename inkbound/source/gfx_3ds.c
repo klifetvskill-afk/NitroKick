@@ -29,13 +29,16 @@ void gfx_rect_grad(float x, float y, float w, float h, uint32_t top, uint32_t bo
  * and every switch flushes a separate draw call into the GPU command buffer.
  * With thousands of mixed shapes per frame that overflows the buffer. Fans keep
  * everything in one batch. */
+static float s_cx[25], s_cy[25];
+static int s_tab;
 void gfx_circle(float x, float y, float r, uint32_t c) {
 	if (r <= 0.2f) return;
-	int n = (int)(r * 1.3f) + 6; if (n > 22) n = 22;
+	if (!s_tab) { for (int i = 0; i <= 24; i++) { s_cx[i] = cosf(6.2831853f * i / 24); s_cy[i] = sinf(6.2831853f * i / 24); } s_tab = 1; }
+	int step = r > 7 ? 1 : (r > 3 ? 2 : 4);   /* 24, 12 or 6 segments */
 	x += s_shift;
 	float px = x + r, py = y;
-	for (int i = 1; i <= n; i++) {
-		float a = 6.2831853f * i / n, nx = x + cosf(a) * r, ny = y + sinf(a) * r;
+	for (int i = step; i <= 24; i += step) {
+		float nx = x + s_cx[i] * r, ny = y + s_cy[i] * r;
 		C2D_DrawTriangle(x, y, c, px, py, c, nx, ny, c, 0);
 		px = nx; py = ny;
 	}
