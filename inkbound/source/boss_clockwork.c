@@ -46,6 +46,7 @@ static void update(void) {
 	if (B.intro) return;
 	if (B.dying) {
 		g_bulletsFrozen = 0;
+		B.P_STOPK = approachf(B.P_STOPK, 0, 0.1f);
 		if (B.deathT % 9 == 0 && B.deathT < 120) { part_spawn(PT_DEBRIS, B.x + frange(-20, 20), face_y(), frange(-3, 3), frange(-5, -2), 60, 6, B.deathT & 8 ? C_MUSTARD : C_GREY); audio_sfx(SFX_SPRING, 0.5f); }
 		boss_explosions(B.x, face_y(), 30, 30);
 		B.P_PENDA *= 0.97f;

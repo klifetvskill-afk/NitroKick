@@ -10,6 +10,7 @@
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 #define PI_F 3.14159265f
 #define TAU_F 6.28318531f

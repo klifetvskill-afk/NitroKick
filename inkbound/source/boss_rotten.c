@@ -83,7 +83,7 @@ static void update(void) {
 		B.P_MOUTH = 1;
 		if (B.timer == 30 || B.timer == 50 || (boss_expert() && B.timer == 70)) {
 			Bullet* b = bullet_aimed(BK_SPORE, hx - 26, hy + 8, 1.1f * boss_spd(), BF_SHOOTABLE | ((B.timer == 50) ? BF_PARRY : 0));
-			if (b) { b->r = 6; b->p[0] = 14; b->hp = 8; b->life = 320; }
+			if (b) { b->r = 6; b->p[0] = 14; b->hp = 5; b->life = 260; }
 			audio_sfx(SFX_ROAR, 0.35f);
 		}
 		if (B.timer > 90) boss_set(ST_IDLE);

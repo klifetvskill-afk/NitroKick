@@ -1,0 +1,10 @@
+build/
+*.elf
+*.3dsx
+*.cia
+*.smdh
+*.map
+pc/out/
+pc/*.ppm
+pc/inktest
+pc/meta_out/

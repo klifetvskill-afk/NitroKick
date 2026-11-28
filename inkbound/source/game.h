@@ -69,6 +69,7 @@ void game_start_boss(int boss, Difficulty d);
 void game_start_level(int level);
 void game_fight_won(void);
 void game_player_died(void);
+void game_retry(int fromCheckpoint);
 void game_toast(const char* msg);
 float diff_mul(float easy, float normal, float expert);
 void cam_shake(float amount);

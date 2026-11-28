@@ -265,7 +265,7 @@ void player_update(void) {
 	}
 	if (b->onGround && b->ground >= 0) {
 		Solid* g = &g_world.s[b->ground];
-		if (!(g->flags & (SF_MOVING | SF_CRUMBLE))) { P.lastSafeX = b->x; P.lastSafeY = b->y; }
+		if (!(g->flags & (SF_MOVING | SF_CRUMBLE | SF_ONEWAY)) && b->x > g->x + 14 && b->x < g->x + g->w - 14) { P.lastSafeX = b->x; P.lastSafeY = b->y; }
 	}
 	if (P.state == PS_RUN && ((int)P.anim % 10) == 0) part_spawn(PT_DUST, b->x - P.facing * 4, b->y - 1, -P.facing * 0.4f, -0.2f, 14, 2, C_SEPIA);
 

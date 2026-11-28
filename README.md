@@ -1,5 +1,7 @@
 # NitroKick
 
+> Neu im Repository: **[INKBOUND](inkbound/README.md)** – ein Cartoon-Run-&-Gun-Boss-Rush für den New 2DS XL (Ordner `inkbound/`).
+
 **3D-Autofußball für den (New) Nintendo 3DS / 2DS**: Homebrew mit eigenen Modellen, eigener Physik und eigenen Arenen.
 
 ![Screenshots](meta/screenshots.png)
