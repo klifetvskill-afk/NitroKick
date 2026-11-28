@@ -9,12 +9,20 @@
 
 Player P;
 
-#define RUN_SPEED   2.25f
-#define JUMP_VEL    -6.5f
-#define DJUMP_VEL   -5.7f
-#define DASH_SPEED  5.4f
-#define DASH_TIME   13
-#define MAX_FALL    7.0f
+/* Movement tuned to the classic run & gun feel, expressed in character
+ * heights (Nibs ~30 px): instant ground & air control (no acceleration),
+ * ~4.3 heights/s run, held jump ~2.4 heights with apex after ~0.42 s,
+ * tap jump ~1 height, slightly heavier fall, fixed-distance dash (~2.7 heights)
+ * that freezes height in the air. */
+#define RUN_SPEED   2.15f
+#define JUMP_VEL    -5.76f
+#define DJUMP_VEL   -5.0f
+#define GRAV_RISE   0.23f   /* while rising and jump held */
+#define GRAV_FALL   0.30f   /* falling */
+#define JUMP_CUT    -1.4f   /* releasing jump clamps upward speed to this */
+#define DASH_SPEED  4.7f
+#define DASH_TIME   17
+#define MAX_FALL    6.6f
 #define STAND_H     26.0f
 #define DUCK_H      15.0f
 
@@ -98,7 +106,7 @@ void player_try_parry(void) {
 	part_text(b->x, b->y - 16, "PARRY!", C_PINK);
 	audio_sfx(SFX_PARRY, 1.0f);
 	hitstop(7);
-	P.body.vy = -6.0f;
+	P.body.vy = JUMP_VEL; /* parry bounce = a full jump */
 	P.energy = clampf(P.energy + ENERGY_CARD, 0, ENERGY_MAX);
 	G.stats.parries++;
 	P.jumpsLeft = 1; P.airDash = 1;
@@ -153,11 +161,11 @@ void player_update(void) {
 		return;
 	case PS_WIN:
 		b->vx = approachf(b->vx, 0, 0.3f);
-		b->vy = clampf(b->vy + g_world.gravity, -10, MAX_FALL);
+		b->vy = clampf(b->vy + GRAV_FALL, -10, MAX_FALL);
 		body_move(b);
 		return;
 	case PS_INTRO:
-		b->vy = clampf(b->vy + g_world.gravity, -10, MAX_FALL);
+		b->vy = clampf(b->vy + GRAV_FALL, -10, MAX_FALL);
 		body_move(b);
 		if (--P.stateTimer <= 0) set_state(PS_IDLE, 0);
 		return;
@@ -171,18 +179,18 @@ void player_update(void) {
 
 	if (P.state == PS_HURT) {
 		b->vx = approachf(b->vx, 0, 0.08f);
-		b->vy = clampf(b->vy + g_world.gravity, -10, MAX_FALL);
+		b->vy = clampf(b->vy + GRAV_FALL, -10, MAX_FALL);
 		if (--P.stateTimer <= 0) set_state(b->onGround ? PS_IDLE : PS_AIR, 0);
 	} else if (P.state == PS_DASH) {
 		b->vx = P.facing * DASH_SPEED;
 		b->vy = 0;
 		if ((P.stateTimer & 1) == 0) part_spawn(PT_SPEEDLINE, b->x - P.facing * 8, b->y - frange(4, 22), P.facing * 2.0f, 0, 12, 1, C_INK);
-		if (--P.stateTimer <= 0) { set_state(b->onGround ? PS_IDLE : PS_AIR, 0); b->vx = P.facing * RUN_SPEED; P.dashCooldown = 10; }
+		if (--P.stateTimer <= 0) { set_state(b->onGround ? PS_IDLE : PS_AIR, 0); b->vx = 0; b->vy = 0; P.dashCooldown = 8; }
 		/* dash can be cancelled into a jump on the ground */
 		if (b->onGround && act_pressed(ACT_JUMP)) { set_state(PS_AIR, 0); b->vy = JUMP_VEL; b->onGround = 0; audio_sfx(SFX_JUMP, 0.4f); }
 	} else if (P.state == PS_EX || P.state == PS_SUPER) {
 		b->vx = approachf(b->vx, 0, 0.4f);
-		b->vy = P.state == PS_EX ? 0 : clampf(b->vy + g_world.gravity, -10, MAX_FALL);
+		b->vy = P.state == PS_EX ? 0 : clampf(b->vy + GRAV_FALL, -10, MAX_FALL);
 		if (P.state == PS_EX && P.stateTimer == 14) weapon_fire_ex();
 		if (P.state == PS_SUPER && P.stateTimer == 30) weapon_fire_super();
 		if (--P.stateTimer <= 0) { set_state(b->onGround ? PS_IDLE : PS_AIR, 0); if (P.state == PS_IDLE) {} P.invuln = P.invuln > 12 ? P.invuln : 12; }
@@ -193,7 +201,7 @@ void player_update(void) {
 		int ducking = b->onGround && down && !locked && !up;
 		float speed = RUN_SPEED * (charm_on(CHARM_SWIFT) ? 1.12f : 1.0f);
 		float target = (locked || ducking) ? 0 : dx * speed;
-		b->vx = approachf(b->vx, target, b->onGround ? 0.55f : 0.42f);
+		b->vx = target; /* instant start/stop, full air control */
 
 		/* jump buffer + coyote */
 		if (act_pressed(ACT_JUMP)) P.jumpBuffer = 7;
@@ -219,7 +227,8 @@ void player_update(void) {
 			P.jumpBuffer = 0;
 		}
 		/* variable jump height */
-		float grav = g_world.gravity * ((act_held(ACT_JUMP) && b->vy < 0) ? 0.72f : 1.18f);
+		if (b->vy < 0 && !act_held(ACT_JUMP) && b->vy < JUMP_CUT && P.state != PS_HURT) b->vy = JUMP_CUT; /* short hop */
+		float grav = b->vy < 0 ? GRAV_RISE : GRAV_FALL;
 		b->vy = clampf(b->vy + grav, -10, MAX_FALL);
 
 		/* dash */

@@ -41,6 +41,7 @@ static int solid_except(float x, float y, int skip) {
 }
 static int s_god;
 static uint32_t bot_buttons(int frame) {
+	const uint32_t KJ = g_bind[ACT_JUMP], KD = g_bind[ACT_DASH], KL = g_bind[ACT_LOCK], KX = g_bind[ACT_EX];
 	uint32_t b = BTN_Y; /* always shooting */
 	float px = player_cx(), py = player_cy();
 	/* aim at the nearest hurtbox */
@@ -61,7 +62,7 @@ static uint32_t bot_buttons(int frame) {
 			/* back off, then take a running jump */
 			unstick--;
 			if (unstick > 45) return b | BTN_LEFT;
-			return b | BTN_RIGHT | ((unstick < 40 && P.body.onGround && !(g_in.raw & BTN_A)) || (!P.body.onGround) ? BTN_A : 0);
+			return b | BTN_RIGHT | ((unstick < 40 && P.body.onGround && !(g_in.raw & KJ)) || (!P.body.onGround) ? KJ : 0);
 		}
 		/* run right, jump over walls/gaps */
 		float ahead = P.body.x + 14;
@@ -74,24 +75,24 @@ static uint32_t bot_buttons(int frame) {
 		if (P.body.onGround) {
 			if (gap && !landing) { /* wait for a moving platform */ }
 			else b |= BTN_RIGHT;
-			if (((gap && landing) || wall) && !(g_in.raw & BTN_A)) b |= BTN_A; /* re-press for a new jump */
+			if (((gap && landing) || wall) && !(g_in.raw & KJ)) b |= KJ; /* re-press for a new jump */
 		} else {
 			b |= BTN_RIGHT;
-			b |= BTN_A; /* hold for full jump height */
+			b |= KJ; /* hold for full jump height */
 		}
 		if (fabsf(dy) > 40 && fabsf(dx) < 120 && dy < 0) b |= BTN_UP;
 	} else {
 		/* boss: lock aim in 8 directions, hop around dangers */
-		b |= BTN_L;
+		b |= KL;
 		if (dx > 20) b |= BTN_RIGHT; else if (dx < -20) b |= BTN_LEFT;
 		if (dy < -30) b |= BTN_UP; else if (dy > 30) b |= BTN_DOWN;
 		for (int i = 0; i < MAX_BULLETS; i++) {
 			Bullet* bl = &g_bullets[i];
 			if (!bl->active) continue;
-			if (dist2f(bl->x, bl->y, px, py) < 40 * 40) { b &= ~BTN_L; b |= BTN_A; if (bl->flags & BF_PARRY) b |= BTN_A; break; }
+			if (dist2f(bl->x, bl->y, px, py) < 40 * 40) { b &= ~KL; b |= KJ; if (bl->flags & BF_PARRY) b |= KJ; break; }
 		}
-		if (frame % 240 == 0) b |= BTN_B;
-		if (P.energy >= 100 && frame % 30 == 0) b |= BTN_R;
+		if (frame % 240 == 0) b |= KD;
+		if (P.energy >= 100 && frame % 30 == 0) b |= KX;
 	}
 	return b;
 }
