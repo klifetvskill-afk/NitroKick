@@ -109,6 +109,29 @@ static void buildCars(void) {
 	mesh_box(&c->fixed, v3(-1.1f, -0.1f, -0.1f), v3(-1.0f, 0.05f, 0.1f), 0xFF2A2A);
 	c->topX = -0.42f; c->topY = 0.5f;
 
+	// 4: Kasten - kurzer, hoher Kompaktwagen (eigenes Design)
+	c = &s_cars[4];
+	c->wheelR = 0.36f; c->wfx = 0.74f; c->wbx = -0.76f; c->wz = 0.6f; c->wy = -CAR_HH + 0.36f;
+	mesh_taper(&c->paint, -1.18f, 1.2f, -0.24f, 0.6f, -1.16f, 1.12f, 0.18f, 0.6f, WHITE);    // Unterbau
+	mesh_taper(&c->paint, 0.55f, 1.12f, 0.18f, 0.6f, 0.55f, 1.06f, 0.26f, 0.56f, WHITE);    // kurze Haube
+	mesh_taper(&c->fixed, -1.12f, 0.6f, 0.18f, 0.57f, -1.08f, 0.32f, 0.62f, 0.52f, GLASS);   // Glashaus
+	mesh_box(&c->paint, v3(-1.1f, 0.62f, -0.53f), v3(0.34f, 0.68f, 0.53f), WHITE);           // flaches Dach
+	mesh_box(&c->paint, v3(-0.5f, 0.18f, 0.575f), v3(-0.38f, 0.62f, 0.6f), WHITE);           // B-Saeulen
+	mesh_box(&c->paint, v3(-0.5f, 0.18f, -0.6f), v3(-0.38f, 0.62f, -0.575f), WHITE);
+	mesh_box(&c->accent, v3(-1.2f, 0.6f, -0.55f), v3(-1.0f, 0.7f, 0.55f), WHITE);           // Dachspoiler
+	mesh_box(&c->accent, v3(0.5f, -0.24f, 0.6f), v3(1.0f, 0.12f, 0.66f), WHITE);            // Kotfluegel (eckig)
+	mesh_box(&c->accent, v3(0.5f, -0.24f, -0.66f), v3(1.0f, 0.12f, -0.6f), WHITE);
+	mesh_box(&c->accent, v3(-1.02f, -0.24f, 0.6f), v3(-0.5f, 0.12f, 0.66f), WHITE);
+	mesh_box(&c->accent, v3(-1.02f, -0.24f, -0.66f), v3(-0.5f, 0.12f, -0.6f), WHITE);
+	mesh_box(&c->accent, v3(1.16f, -0.3f, -0.6f), v3(1.26f, -0.1f, 0.6f), WHITE);           // Stossstange
+	mesh_box(&c->fixed, v3(1.18f, 0.0f, -0.52f), v3(1.24f, 0.14f, -0.3f), 0xFFF6C8);
+	mesh_box(&c->fixed, v3(1.18f, 0.0f, 0.3f), v3(1.24f, 0.14f, 0.52f), 0xFFF6C8);
+	mesh_box(&c->fixed, v3(1.17f, 0.02f, -0.22f), v3(1.22f, 0.12f, 0.22f), 0x2A2A30);        // Grill
+	mesh_box(&c->fixed, v3(-1.22f, 0.04f, -0.56f), v3(-1.16f, 0.16f, -0.36f), 0xFF2A2A);
+	mesh_box(&c->fixed, v3(-1.22f, 0.04f, 0.36f), v3(-1.16f, 0.16f, 0.56f), 0xFF2A2A);
+	mesh_box(&c->fixed, v3(-1.12f, -0.32f, -0.5f), v3(1.12f, -0.24f, 0.5f), DARK);
+	c->topX = -0.35f; c->topY = 0.68f;
+
 	// Raeder
 	for (int w = 0; w < NUM_WHEELS; w++) {
 		Mesh* m = &s_wheels[w];

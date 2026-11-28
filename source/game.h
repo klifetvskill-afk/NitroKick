@@ -15,7 +15,7 @@
 #define GOAL_RR 1.0f  // Rundung hinten im Tor
 
 enum { NUM_MAPS = 5 };
-enum { NUM_BODIES = 4, NUM_PAINTS = 6, NUM_ACCENTS = 12, NUM_WHEELS = 4, NUM_TOPPERS = 5, NUM_TRAILS = 8 };
+enum { NUM_BODIES = 5, NUM_PAINTS = 6, NUM_ACCENTS = 12, NUM_WHEELS = 4, NUM_TOPPERS = 5, NUM_TRAILS = 8 };
 
 typedef struct {
 	const char* name;
@@ -104,6 +104,7 @@ typedef struct {
 	int difficulty;   // 0..2
 	int minutes;      // Spielzeit
 	CarStyle playerStyle;
+	int playerTeam;   // 0 = Blau, 1 = Orange
 } MatchSetup;
 
 typedef struct {

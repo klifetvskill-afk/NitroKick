@@ -150,10 +150,10 @@ void game_init(Game* g, const MatchSetup* s) {
 	static const float skillByDiff[3] = { 0.25f, 0.6f, 0.95f };
 	for (int i = 0; i < g->ncars; i++) {
 		Car* c = &g->cars[i];
-		c->team = i % 2;
+		c->team = (i % 2) ^ (s->playerTeam & 1);   // Auto 0 ist immer der Spieler
 		c->human = (i == 0);
 		c->skill = skillByDiff[s->difficulty % 3];
-		if (c->team == 0 && !c->human) c->skill = 0.6f;   // Mitspieler-Bots: solide
+		if (c->team == (s->playerTeam & 1) && !c->human) c->skill = 0.6f;   // Mitspieler-Bots: solide
 		c->style = c->human ? s->playerStyle : game_random_style(&g->rng);
 		c->botRole = i / 2; // 0 = Angreifer
 	}

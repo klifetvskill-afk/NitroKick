@@ -20,11 +20,12 @@ void gfx3ds_exit(void);
 
 #define SAVE_DIR "sdmc:/3ds/NitroKick"
 #define SAVE_PATH SAVE_DIR "/save.bin"
-#define SAVE_MAGIC 0x4E4B5332u // "NKS2"
+#define SAVE_MAGIC 0x4E4B5333u // "NKS3"
+#define SAVE_MAGIC_OLD 0x4E4B5332u
 
 // ---------------------------------------------------------------- Daten
-static const char* bodyNames[NUM_BODIES] = { "Falke", "Bulle", "Kaefer", "Pfeil" };
-static const char* bodyDesc[NUM_BODIES] = { "Flacher Sportwagen", "Robuster Pickup", "Runder Buggy", "Formelwagen" };
+static const char* bodyNames[NUM_BODIES] = { "Falke", "Bulle", "Kaefer", "Pfeil", "Kasten" };
+static const char* bodyDesc[NUM_BODIES] = { "Flacher Sportwagen", "Robuster Pickup", "Runder Buggy", "Formelwagen", "Kantiger Kompaktwagen" };
 static const char* wheelNames[NUM_WHEELS] = { "Chrom", "Gold", "Schwarz", "Neon" };
 static const char* topperNames[NUM_TOPPERS] = { "Keiner", "Antenne", "Pylone", "Krone", "Heiligenschein" };
 static const char* diffNames[3] = { "Anfaenger", "Profi", "Champion" };
@@ -32,18 +33,26 @@ static const int minuteOpts[3] = { 2, 3, 5 };
 
 typedef struct {
 	u32 magic;
+	CarStyle style[2];  // eigene Kombi fuer Team Blau [0] und Orange [1]
+	u8 map, teamSize, difficulty, minutesIdx, sound, previewTeam, playerTeam, pad;
+	u32 wins, losses, goals;
+} SaveData;
+
+typedef struct { // alter Speicherstand (v1.0.0 - v1.0.6)
+	u32 magic;
 	CarStyle style;
 	u8 map, teamSize, difficulty, minutesIdx, sound, previewTeam;
 	u32 wins, losses, goals;
-} SaveData;
+} SaveDataOld;
 
 static SaveData s_save;
 
 static void saveDefaults(void) {
 	memset(&s_save, 0, sizeof(s_save));
 	s_save.magic = SAVE_MAGIC;
-	CarStyle st = { 0, 0, 0, 0, 0, 0 };
-	s_save.style = st;
+	CarStyle blue = { 0, 0, 0, 0, 0, 1 }, orange = { 0, 0, 1, 0, 0, 0 };
+	s_save.style[0] = blue;
+	s_save.style[1] = orange;
 	s_save.teamSize = 1;
 	s_save.difficulty = 1;
 	s_save.minutesIdx = 1;
@@ -55,10 +64,24 @@ static void saveLoad(void) {
 	FILE* f = fopen(SAVE_PATH, "rb");
 	if (!f) return;
 	SaveData d;
-	if (fread(&d, sizeof(d), 1, f) == 1 && d.magic == SAVE_MAGIC) s_save = d;
+	memset(&d, 0, sizeof(d));
+	size_t n = fread(&d, 1, sizeof(d), f);
 	fclose(f);
-	s_save.style.body %= NUM_BODIES; s_save.style.paint %= NUM_PAINTS; s_save.style.accent %= NUM_ACCENTS;
-	s_save.style.wheel %= NUM_WHEELS; s_save.style.topper %= NUM_TOPPERS; s_save.style.trail %= NUM_TRAILS;
+	if (n == sizeof(d) && d.magic == SAVE_MAGIC) s_save = d;
+	else if (n >= sizeof(SaveDataOld) && d.magic == SAVE_MAGIC_OLD) {
+		SaveDataOld o;
+		memcpy(&o, &d, sizeof(o));
+		s_save.style[0] = s_save.style[1] = o.style;
+		s_save.map = o.map; s_save.teamSize = o.teamSize; s_save.difficulty = o.difficulty;
+		s_save.minutesIdx = o.minutesIdx; s_save.sound = o.sound;
+		s_save.wins = o.wins; s_save.losses = o.losses; s_save.goals = o.goals;
+	}
+	for (int t = 0; t < 2; t++) {
+		CarStyle* st = &s_save.style[t];
+		st->body %= NUM_BODIES; st->paint %= NUM_PAINTS; st->accent %= NUM_ACCENTS;
+		st->wheel %= NUM_WHEELS; st->topper %= NUM_TOPPERS; st->trail %= NUM_TRAILS;
+	}
+	s_save.previewTeam &= 1; s_save.playerTeam &= 1;
 	s_save.map %= NUM_MAPS; if (s_save.teamSize < 1 || s_save.teamSize > 3) s_save.teamSize = 1;
 	s_save.difficulty %= 3; s_save.minutesIdx %= 3;
 }
@@ -129,7 +152,7 @@ static int s_quit = 0;
 static int s_resultWin = 0;
 
 static void demoInit(void) {
-	MatchSetup s = { s_save.map, 2, 2, 5, s_save.style };
+	MatchSetup s = { s_save.map, 2, 2, 5, s_save.style[0], 0 };
 	game_init(&s_demo, &s);
 	s_demo.cars[0].human = 0;
 	s_demo.cars[0].skill = 0.95f;
@@ -138,7 +161,7 @@ static void demoInit(void) {
 }
 
 static void matchStart(void) {
-	MatchSetup s = { s_save.map, s_save.teamSize, s_save.difficulty, minuteOpts[s_save.minutesIdx], s_save.style };
+	MatchSetup s = { s_save.map, s_save.teamSize, s_save.difficulty, minuteOpts[s_save.minutesIdx], s_save.style[s_save.playerTeam], s_save.playerTeam };
 	game_init(&s_game, &s);
 	scene_set_map(s_save.map);
 	scene_camera_reset(&s_cam, &s_game);
@@ -321,7 +344,7 @@ static void doTitle(u32 kDown) {
 	}
 	if (act >= 0) audio_play(SFX_CLICK, 0.7f);
 	switch (act) {
-	case 0: s_app = APP_SETUP; s_sel = 4; break;
+	case 0: s_app = APP_SETUP; s_sel = 5; break;
 	case 1: s_app = APP_GARAGE; s_sel = 0; break;
 	case 2: s_app = APP_HELP; break;
 	case 3: s_save.sound = !s_save.sound; audio_set_enabled(s_save.sound); saveWrite(); break;
@@ -332,25 +355,26 @@ static void doTitle(u32 kDown) {
 static void doSetup(u32 kDown) {
 	bottomBg();
 	header("Spiel einrichten");
-	Row rows[4];
+	Row rows[5];
+	rows[4].label = "Dein Team"; snprintf(rows[4].value, 48, "%s", s_save.playerTeam ? "Orange" : "Blau"); rows[4].swatch = s_save.playerTeam ? 0xFF8A1E : 0x2F7BFF;
 	rows[0].label = "Modus"; snprintf(rows[0].value, 48, "%d gegen %d", s_save.teamSize, s_save.teamSize); rows[0].swatch = 0xFFFFFFFFu;
 	rows[1].label = "Gegner"; snprintf(rows[1].value, 48, "%s", diffNames[s_save.difficulty]); rows[1].swatch = 0xFFFFFFFFu;
 	rows[2].label = "Arena"; snprintf(rows[2].value, 48, "%d. %s", s_save.map + 1, g_maps[s_save.map].name); rows[2].swatch = 0xFFFFFFFFu;
 	rows[3].label = "Spielzeit"; snprintf(rows[3].value, 48, "%d Minuten", minuteOpts[s_save.minutesIdx]); rows[3].swatch = 0xFFFFFFFFu;
-	if (kDown & KEY_DOWN) { s_sel = wrapi(s_sel + 1, 5); audio_play(SFX_CLICK, 0.5f); }
-	if (kDown & KEY_UP) { s_sel = wrapi(s_sel - 1, 5); audio_play(SFX_CLICK, 0.5f); }
+	if (kDown & KEY_DOWN) { s_sel = wrapi(s_sel + 1, 6); audio_play(SFX_CLICK, 0.5f); }
+	if (kDown & KEY_UP) { s_sel = wrapi(s_sel - 1, 6); audio_play(SFX_CLICK, 0.5f); }
 	int change = 0, changedRow = -1;
-	if (s_sel < 4) {
+	if (s_sel < 5) {
 		if (kDown & KEY_LEFT) change = -1;
 		if (kDown & KEY_RIGHT) change = 1;
 		if (change) changedRow = s_sel;
 	}
-	for (int i = 0; i < 4; i++) {
-		int r = optionRow(40 + i * 32, &rows[i], s_sel == i);
+	for (int i = 0; i < 5; i++) {
+		int r = optionRow(38 + i * 29, &rows[i], s_sel == i);
 		if (r == -1 || r == 1) { s_sel = i; change = r; changedRow = i; }
 		else if (r == 2) s_sel = i;
 	}
-	text(160, 168, 0.45f, RGBA(170, 190, 230, 255), C2D_AlignCenter, "%s", g_maps[s_save.map].desc);
+	text(160, 184, 0.42f, RGBA(170, 190, 230, 255), C2D_AlignCenter, "%s", g_maps[s_save.map].desc);
 	if (changedRow >= 0 && change) {
 		audio_play(SFX_CLICK, 0.6f);
 		switch (changedRow) {
@@ -358,11 +382,12 @@ static void doSetup(u32 kDown) {
 		case 1: s_save.difficulty = wrapi(s_save.difficulty + change, 3); break;
 		case 2: s_save.map = wrapi(s_save.map + change, NUM_MAPS); demoInit(); break;
 		case 3: s_save.minutesIdx = wrapi(s_save.minutesIdx + change, 3); break;
+		case 4: s_save.playerTeam = !s_save.playerTeam; break;
 		}
 	}
-	int go = button(170, 192, 140, 40, "Los geht's!", s_sel == 4, RGBA(40, 180, 90, 255));
-	int back = button(10, 192, 100, 40, "Zurueck", 0, 0);
-	if ((kDown & KEY_A) && s_sel == 4) go = 1;
+	int go = button(170, 200, 140, 36, "Los geht's!", s_sel == 5, RGBA(40, 180, 90, 255));
+	int back = button(10, 200, 100, 36, "Zurueck", 0, 0);
+	if ((kDown & KEY_A) && s_sel == 5) go = 1;
 	if (kDown & KEY_START) go = 1;
 	if (kDown & KEY_B) back = 1;
 	if (go) { audio_play(SFX_GO, 0.7f); saveWrite(); matchStart(); }
@@ -372,16 +397,16 @@ static void doSetup(u32 kDown) {
 static void doGarage(u32 kDown) {
 	bottomBg();
 	header("Garage");
-	CarStyle* st = &s_save.style;
+	CarStyle* st = &s_save.style[s_save.previewTeam];
 	unsigned paintCol = s_save.previewTeam ? g_paintOrange[st->paint] : g_paintBlue[st->paint];
 	Row rows[7];
+	rows[6].label = "Team-Kombi"; snprintf(rows[6].value, 48, "%s", s_save.previewTeam ? "Orange" : "Blau"); rows[6].swatch = s_save.previewTeam ? 0xFF8A1E : 0x2F7BFF;
 	rows[0].label = "Karosserie"; snprintf(rows[0].value, 48, "%s", bodyNames[st->body]); rows[0].swatch = 0xFFFFFFFFu;
 	rows[1].label = "Lack"; snprintf(rows[1].value, 48, "Ton %d", st->paint + 1); rows[1].swatch = paintCol;
 	rows[2].label = "Akzent"; snprintf(rows[2].value, 48, "Farbe %d", st->accent + 1); rows[2].swatch = g_accentColors[st->accent];
 	rows[3].label = "Felgen"; snprintf(rows[3].value, 48, "%s", wheelNames[st->wheel]); rows[3].swatch = g_rimColors[st->wheel];
 	rows[4].label = "Aufsatz"; snprintf(rows[4].value, 48, "%s", topperNames[st->topper]); rows[4].swatch = 0xFFFFFFFFu;
 	rows[5].label = "Boost"; snprintf(rows[5].value, 48, "Farbe %d", st->trail + 1); rows[5].swatch = g_trailColors[st->trail];
-	rows[6].label = "Vorschau"; snprintf(rows[6].value, 48, "Team %s", s_save.previewTeam ? "Orange" : "Blau"); rows[6].swatch = 0xFFFFFFFFu;
 	if (kDown & KEY_DOWN) { s_sel = wrapi(s_sel + 1, 7); audio_play(SFX_CLICK, 0.5f); }
 	if (kDown & KEY_UP) { s_sel = wrapi(s_sel - 1, 7); audio_play(SFX_CLICK, 0.5f); }
 	int change = 0, row = s_sel;
@@ -389,6 +414,7 @@ static void doGarage(u32 kDown) {
 	if (kDown & KEY_RIGHT) change = 1;
 	for (int i = 0; i < 7; i++) {
 		int r = optionRow(36 + i * 25.5f, &rows[i], s_sel == i);
+		if (i == 5) rect(8, 36 + 6 * 25.5f - 1, 304, 1, RGBA(41, 230, 255, 120));
 		if (r == -1 || r == 1) { s_sel = i; row = i; change = r; }
 		else if (r == 2) s_sel = i;
 	}
@@ -463,7 +489,7 @@ static void doResult(u32 kDown) {
 		const Car* c = &g->cars[i];
 		float y = 114 + i * 14;
 		rect(14, y + 3, 8, 8, c->team == 0 ? hexc(0x5AA0FF, 255) : hexc(0xFFA24A, 255));
-		text(28, y, 0.42f, RGBA(255, 255, 255, 255), 0, "%s", c->human ? "Du" : (c->team == 0 ? "Mitspieler (Bot)" : "Gegner (Bot)"));
+		text(28, y, 0.42f, RGBA(255, 255, 255, 255), 0, "%s", c->human ? "Du" : (c->team == g->cars[0].team ? "Mitspieler (Bot)" : "Gegner (Bot)"));
 		text(200, y, 0.42f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%d", c->goals);
 		text(260, y, 0.42f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%d", c->shots);
 	}
@@ -548,7 +574,7 @@ int main(int argc, char** argv) {
 		unsigned sky = s_app == APP_GARAGE ? 0x0B1020 : shown->map.sky;
 		C3D_RenderTargetClear(top, C3D_CLEAR_ALL, (sky << 8) | 0xFF, 0);
 		C3D_FrameDrawOn(top);
-		if (s_app == APP_GARAGE) scene_draw_garage(&s_save.style, s_save.previewTeam, s_time);
+		if (s_app == APP_GARAGE) scene_draw_garage(&s_save.style[s_save.previewTeam], s_save.previewTeam, s_time);
 		else if (inMatch) scene_draw_game(&s_game, &s_cam);
 		else scene_draw_game(&s_demo, &s_demoCam);
 
@@ -561,9 +587,9 @@ int main(int argc, char** argv) {
 			drawTopHud(&s_game);
 			textShadow(200, 80, 1.8f, s_resultWin ? RGBA(255, 210, 63, 255) : RGBA(220, 220, 230, 255), C2D_AlignCenter, s_resultWin ? "SIEG!" : "NIEDERLAGE");
 		} else if (s_app == APP_GARAGE) {
-			const CarStyle* st = &s_save.style;
+			const CarStyle* st = &s_save.style[s_save.previewTeam];
 			textShadow(200, 10, 0.9f, RGBA(255, 255, 255, 255), C2D_AlignCenter, bodyNames[st->body]);
-			text(200, 42, 0.5f, RGBA(170, 190, 230, 255), C2D_AlignCenter, "%s", bodyDesc[st->body]);
+			text(200, 42, 0.5f, s_save.previewTeam ? hexc(0xFFA24A, 255) : hexc(0x5AA0FF, 255), C2D_AlignCenter, "%s  -  Kombi Team %s", bodyDesc[st->body], s_save.previewTeam ? "Orange" : "Blau");
 		} else {
 			float wob = sinf(s_time * 2) * 3;
 			rect(0, 0, 400, 62, RGBA(5, 8, 20, 120));
