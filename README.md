@@ -16,6 +16,7 @@
   5. **Orbit**: geringe Schwerkraft im All
 - **Garage:** 4 Karosserien, 6 Lackfarben pro Team, 12 Akzentfarben, 4 Felgen, 5 Aufsätze, 8 Boost-Farben
 - Spielzeit 2, 3 oder 5 Minuten, Verlängerung mit Golden Goal
+- Tore seitlich in der Wand über abgerundeten Rampen, Boost lädt sich am Boden auf, Flip-Resets
 - Statistik (Siege, Niederlagen, Tore), Soundeffekte, Minikarte auf dem Touchscreen
 - Speicherstand: `sdmc:/3ds/NitroKick/save.bin`
 
@@ -32,17 +33,17 @@ Falls der QR-Download nicht klappt: `NitroKick.cia` von der Releases-Seite auf d
 
 > **Ton:** Für Soundeffekte braucht der 3DS die DSP-Firmware (`sdmc:/3ds/dspfirm.cdc`). Bei Luma3DS einmal das Homebrew **DSP1** ausführen. Ohne die Datei läuft das Spiel trotzdem, nur ohne Ton.
 
-## Steuerung
+## Steuerung (wie Sideswipe am Controller)
 | Taste | Aktion |
 |---|---|
-| Schiebepad / Steuerkreuz | Fahren; in der Luft drehen. Gedrückt halten = an Wand und Decke weiterfahren |
-| A oder X | Springen; nochmal = Doppelsprung; mit Richtung = Flip (harter Schuss) |
-| B, R oder ZR | Boost (auch zum Fliegen) |
-| L oder ZL | Luftrolle (Richtung wechseln) |
-| Y | Ball-/Autokamera |
+| Schiebepad | Fahren; in der Luft das Auto drehen. Gedrückt halten = an Wand und Decke weiterfahren |
+| A | Springen; nochmal = Doppelsprung; mit Richtung = Flip (harter Schuss) |
+| B | Boost (auch zum Fliegen) |
 | START | Pause |
 
-Gelbe Kugeln am Boden füllen den Boost auf (große Kugel = 100).
+- Boost lädt sich automatisch auf, solange du am Boden (oder an der Wand) fährst.
+- **Flip-Reset:** Landest du in der Luft mit allen Rädern auf dem Ball, bekommst du deinen Flip zurück.
+- Autos fahren durcheinander hindurch (keine Kollisionen untereinander).
 
 ## Selbst bauen
 Benötigt [devkitPro](https://devkitpro.org) mit `3ds-dev` (devkitARM, libctru, citro3d, citro2d).

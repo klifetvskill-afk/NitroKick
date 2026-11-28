@@ -174,9 +174,10 @@ static void readPlayerInput(Car* c, u32 kDown, u32 kHeld) {
 	if (kHeld & KEY_DDOWN) sy = -1;
 	c->in.sx = clampf(sx, -1, 1);
 	c->in.sy = clampf(sy, -1, 1);
-	c->in.jumpPressed = (kDown & (KEY_A | KEY_X)) ? 1 : 0;
-	c->in.boost = (kHeld & (KEY_B | KEY_R | KEY_ZR)) ? 1 : 0;
-	c->in.rollPressed = (kDown & (KEY_L | KEY_ZL)) ? 1 : 0;
+	// Belegung wie Sideswipe am Controller: Stick = fahren/drehen, A = Sprung/Flip, B = Boost
+	c->in.jumpPressed = (kDown & KEY_A) ? 1 : 0;
+	c->in.boost = (kHeld & KEY_B) ? 1 : 0;
+	c->in.rollPressed = 0;
 }
 
 // ---------------------------------------------------------------- Oberer Bildschirm: HUD
@@ -235,9 +236,9 @@ static void drawMinimap(const Game* g, float x, float y, float w, float h) {
 	rect(x, y, w, h, RGBA(10, 14, 28, 230));
 	frame(x, y, w, h, 1, RGBA(80, 100, 150, 255));
 	float sx = w / (2 * W), sy = h / H;
-	float gw = g->map.GD * sx, gh = g->map.GH * sy;
-	rect(x, y + h - gh, gw, gh, hexc(0x2F7BFF, 120));
-	rect(x + w - gw, y + h - gh, gw, gh, hexc(0xFF8A1E, 120));
+	float gw = g->map.GD * sx, gh = g->map.GH * sy, gy = y + h - (ARENA_RB + g->map.GH) * sy;
+	rect(x, gy, gw, gh, hexc(0x2F7BFF, 120));
+	rect(x + w - gw, gy, gw, gh, hexc(0xFF8A1E, 120));
 	for (int i = 0; i < g->npads; i++) {
 		float px = x + (g->pads[i].x + W) * sx;
 		rect(px - 2, y + h - 3, 4, 3, g->pads[i].timer <= 0 ? RGBA(255, 190, 40, 255) : RGBA(90, 80, 60, 255));
@@ -270,11 +271,10 @@ static void drawMatchBottom(const Game* g) {
 	drawMinimap(g, 10, 74, 300, 92);
 
 	const Car* me = &g->cars[0];
-	rect(10, 174, 200, 22, RGBA(10, 14, 28, 220));
-	rect(12, 176, 196 * me->boost / 100.0f, 18, me->boost > 99 ? RGBA(255, 210, 63, 255) : RGBA(255, 140, 30, 255));
-	text(110, 177, 0.5f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "BOOST %d", (int)me->boost);
-	if (button(220, 172, 90, 26, s_cam.ballCam ? "Ballkamera" : "Autokamera", 0, 0)) s_cam.ballCam = !s_cam.ballCam;
-	text(10, 206, 0.42f, RGBA(150, 170, 210, 255), 0, "A Springen  B/R Boost  L Rolle  Y Kamera");
+	rect(10, 174, 300, 22, RGBA(10, 14, 28, 220));
+	rect(12, 176, 296 * me->boost / 100.0f, 18, me->boost > 99 ? RGBA(255, 210, 63, 255) : RGBA(255, 140, 30, 255));
+	text(160, 177, 0.5f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "BOOST %d", (int)me->boost);
+	text(10, 206, 0.42f, RGBA(150, 170, 210, 255), 0, "Stick Fahren  A Sprung/Flip  B Boost");
 	if (button(240, 204, 70, 30, "Pause", 0, 0)) { s_app = APP_PAUSE; s_sel = 0; audio_play(SFX_CLICK, 0.6f); }
 }
 
@@ -413,15 +413,15 @@ static void doHelp(u32 kDown) {
 	bottomBg();
 	header("Steuerung");
 	static const char* lines[] = {
-		"Schiebepad / Steuerkreuz:  Fahren, in der",
-		"   Luft drehen. Gedrueckt halten = an der",
-		"   Wand und Decke weiterfahren.",
-		"A oder X:  Springen. Nochmal = Doppelsprung",
-		"   Mit Richtung = Flip (harter Schuss!)",
-		"B, R oder ZR:  Boost (auch zum Fliegen)",
-		"L oder ZL:  Luftrolle (Richtung wechseln)",
-		"Y:  Ball-/Autokamera     START:  Pause",
-		"Gelbe Kugeln am Boden fuellen Boost auf.",
+		"Schiebepad:  Fahren. In der Luft: Auto drehen.",
+		"   Gedrueckt halten = an Wand und Decke fahren.",
+		"A:  Springen. Nochmal A = Doppelsprung.",
+		"   A + Richtung in der Luft = Flip (Schuss!)",
+		"B:  Boost (auch zum Fliegen)",
+		"Boost laedt sich am Boden von selbst auf.",
+		"Flip-Reset: mit allen Raedern auf dem Ball",
+		"   landen, dann hast du wieder einen Flip.",
+		"START:  Pause",
 	};
 	for (int i = 0; i < 9; i++) text(12, 40 + i * 19, 0.45f, RGBA(220, 230, 250, 255), 0, "%s", lines[i]);
 	int back = button(110, 212, 100, 26, "Zurueck", 0, 0);
@@ -517,7 +517,6 @@ int main(int argc, char** argv) {
 		int inMatch = (s_app == APP_MATCH || s_app == APP_PAUSE || s_app == APP_RESULT);
 		if (s_app == APP_MATCH) {
 			if (kDown & KEY_START) { s_app = APP_PAUSE; s_sel = 0; audio_play(SFX_CLICK, 0.6f); }
-			if (kDown & KEY_Y) s_cam.ballCam = !s_cam.ballCam;
 			readPlayerInput(&s_game.cars[0], kDown, kHeld);
 			game_update(&s_game, step);
 			handleEvents(&s_game, 1);

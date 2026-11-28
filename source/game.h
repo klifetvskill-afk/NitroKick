@@ -3,7 +3,7 @@
 #include "mathx.h"
 
 #define MAX_CARS 6
-#define MAX_SEGS 48
+#define MAX_SEGS 64
 #define MAX_PADS 8
 #define MAX_PARTICLES 160
 
@@ -11,8 +11,8 @@
 #define CAR_HH 0.45f  // halbe Hoehe der Hitbox
 #define BALL_R 1.5f
 #define ARENA_Z 7.0f  // halbe Tiefe der Arena (nur Optik)
-#define GOAL_RF 3.0f  // Rundung im Tor unten
-#define GOAL_RR 1.5f  // Rundung im Tor oben
+#define ARENA_RB 3.5f // Radius der unteren Arena-Ecken; Torunterkante liegt auf dieser Hoehe
+#define GOAL_RR 1.0f  // Rundung hinten im Tor
 
 enum { NUM_MAPS = 5 };
 enum { NUM_BODIES = 4, NUM_PAINTS = 6, NUM_ACCENTS = 12, NUM_WHEELS = 4, NUM_TOPPERS = 5, NUM_TRAILS = 8 };
@@ -53,6 +53,8 @@ typedef struct {
 	float boost;
 	float jumpTimer;
 	int jumps;
+	int flipReset;     // Flip durch Radkontakt mit dem Ball zurueckbekommen
+	float airTime;
 	float noGround;
 	float dodgeTimer;
 	int driveSign;

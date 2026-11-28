@@ -4,19 +4,19 @@
 
 const MapDef g_maps[NUM_MAPS] = {
 	{ "Stadion", "Klassische Arena bei Tag",
-	  24, 16, 6.5f, 4.5f, 5, 22, 17, 1.0f,
+	  30, 20, 7.0f, 5.0f, 6, 22, 17, 1.0f,
 	  0x6FBEF0, 0xD6EEFF, 0x3E9B4A, 0x358A41, 0x3A5578, 0x6F93C4, 0xE8EEF7, 0xF4F8FF, 0 },
 	{ "Neon-City", "Kleine Arena, schnelle Tore",
-	  20, 15, 6.5f, 4.5f, 6, 22, 17, 1.0f,
+	  26, 18, 7.0f, 5.0f, 7, 22, 17, 1.0f,
 	  0x120A2E, 0x4A1868, 0x1A1530, 0x231B40, 0x150F28, 0xFF2E9A, 0x29E6FF, 0x29E6FF, 1 },
 	{ "Wuestenarena", "Riesig und weit",
-	  28, 16, 7.0f, 4.5f, 5, 22, 17, 1.0f,
+	  34, 20, 7.5f, 5.0f, 6, 22, 17, 1.0f,
 	  0xF0A060, 0xFFE2A8, 0xD9B26F, 0xCBA25E, 0x8A5A33, 0xC47A3C, 0xFFF0D0, 0xFFF6E0, 2 },
 	{ "Eispalast", "Spiegelglatter Boden",
-	  24, 16, 6.5f, 4.5f, 5, 22, 17, 0.3f,
+	  30, 20, 7.0f, 5.0f, 6, 22, 17, 0.3f,
 	  0x9FD8FF, 0xF2FBFF, 0xD2EEFC, 0xBCE2F6, 0x4F82AD, 0x9FD3F5, 0xFFFFFF, 0x3A7BD5, 3 },
 	{ "Orbit", "Geringe Schwerkraft im All",
-	  24, 18, 7.0f, 4.5f, 6, 12, 8.5f, 1.0f,
+	  30, 22, 7.5f, 5.0f, 7, 12, 8.5f, 1.0f,
 	  0x04050C, 0x161A40, 0x3A3F55, 0x31354A, 0x1C2033, 0x7A5CFF, 0xB9A8FF, 0xB9A8FF, 4 },
 };
 
@@ -60,21 +60,26 @@ static void addArc(Seg* segs, int* n, V2 c, float r, float a0, float a1, int ste
 void game_build_arena(const MapDef* m, Seg* segs, int* nsegs) {
 	float W = m->W, H = m->H, GH = m->GH, GD = m->GD, R = m->R;
 	*nsegs = 0;
-	const float RF = GOAL_RF, RR = GOAL_RR; // Rundungen im Tor (unten / oben)
-	addSeg(segs, nsegs, v2(-W - GD + RF, 0), v2(W + GD - RF, 0));        // Boden
-	addArc(segs, nsegs, v2(W + GD - RF, RF), RF, -PI / 2, 0, 4);         // Torecke unten rechts
-	addSeg(segs, nsegs, v2(W + GD, RF), v2(W + GD, GH - RR));            // Rueckwand Tor rechts
-	addArc(segs, nsegs, v2(W + GD - RR, GH - RR), RR, 0, PI / 2, 3);     // Torecke oben rechts
-	addSeg(segs, nsegs, v2(W + GD - RR, GH), v2(W, GH));                 // Tordach rechts
-	addSeg(segs, nsegs, v2(W, GH), v2(W, H - R));                        // Wand rechts
+	const float RB = ARENA_RB, RR = GOAL_RR;
+	const float G0 = RB, G1 = RB + GH; // Torunter- und -oberkante (Tor sitzt seitlich in der Wand)
+	addSeg(segs, nsegs, v2(-W + RB, 0), v2(W - RB, 0));                  // Boden
+	addArc(segs, nsegs, v2(W - RB, RB), RB, -PI / 2, 0, 8);              // Ecke unten rechts (Rampe)
+	addSeg(segs, nsegs, v2(W, G0), v2(W + GD - RR, G0));                 // Torboden rechts
+	addArc(segs, nsegs, v2(W + GD - RR, G0 + RR), RR, -PI / 2, 0, 3);
+	addSeg(segs, nsegs, v2(W + GD, G0 + RR), v2(W + GD, G1 - RR));       // Rueckwand Tor rechts
+	addArc(segs, nsegs, v2(W + GD - RR, G1 - RR), RR, 0, PI / 2, 3);
+	addSeg(segs, nsegs, v2(W + GD - RR, G1), v2(W, G1));                 // Tordach rechts
+	addSeg(segs, nsegs, v2(W, G1), v2(W, H - R));                        // Wand rechts
 	addArc(segs, nsegs, v2(W - R, H - R), R, 0, PI / 2, 8);              // Ecke oben rechts
 	addSeg(segs, nsegs, v2(W - R, H), v2(-W + R, H));                    // Decke
 	addArc(segs, nsegs, v2(-W + R, H - R), R, PI / 2, PI, 8);            // Ecke oben links
-	addSeg(segs, nsegs, v2(-W, H - R), v2(-W, GH));                      // Wand links
-	addSeg(segs, nsegs, v2(-W, GH), v2(-W - GD + RR, GH));               // Tordach links
-	addArc(segs, nsegs, v2(-W - GD + RR, GH - RR), RR, PI / 2, PI, 3);   // Torecke oben links
-	addSeg(segs, nsegs, v2(-W - GD, GH - RR), v2(-W - GD, RF));          // Rueckwand Tor links
-	addArc(segs, nsegs, v2(-W - GD + RF, RF), RF, PI, PI * 1.5f, 4);     // Torecke unten links
+	addSeg(segs, nsegs, v2(-W, H - R), v2(-W, G1));                      // Wand links
+	addSeg(segs, nsegs, v2(-W, G1), v2(-W - GD + RR, G1));               // Tordach links
+	addArc(segs, nsegs, v2(-W - GD + RR, G1 - RR), RR, PI / 2, PI, 3);
+	addSeg(segs, nsegs, v2(-W - GD, G1 - RR), v2(-W - GD, G0 + RR));     // Rueckwand Tor links
+	addArc(segs, nsegs, v2(-W - GD + RR, G0 + RR), RR, PI, PI * 1.5f, 3);
+	addSeg(segs, nsegs, v2(-W - GD + RR, G0), v2(-W, G0));               // Torboden links
+	addArc(segs, nsegs, v2(-W + RB, RB), RB, PI, PI * 1.5f, 8);          // Ecke unten links (Rampe)
 	// An konvexen Ecken duerfen Kontaktpunkte etwas ueber das Segment hinausragen,
 	// an einspringenden Ecken (Torlatte) nicht.
 	int n = *nsegs;
@@ -152,13 +157,7 @@ void game_init(Game* g, const MatchSetup* s) {
 		c->style = c->human ? s->playerStyle : game_random_style(&g->rng);
 		c->botRole = i / 2; // 0 = Angreifer
 	}
-	float W = g->map.W;
-	g->npads = 0;
-	float px[5] = { -(W - 4), -W * 0.45f, 0, W * 0.45f, W - 4 };
-	for (int i = 0; i < 5; i++) {
-		Pad* p = &g->pads[g->npads++];
-		p->x = px[i]; p->big = (i == 0 || i == 4); p->timer = 0;
-	}
+	g->npads = 0; // Boost laedt sich am Boden auf
 	g->timeLeft = s->minutes * 60.0f;
 	game_kickoff(g);
 }
@@ -177,7 +176,8 @@ void game_kickoff(Game* g) {
 		c->ang = c->team == 0 ? 0 : PI;
 		c->angVel = 0;
 		c->grounded = 1; c->groundN = v2(0, 1);
-		c->boost = 33;
+		c->boost = 100;
+		c->flipReset = 0; c->airTime = 0;
 		c->jumps = 0; c->dodgeTimer = 0; c->noGround = 0;
 		c->driveSign = 0; c->turnAnim = 0; c->rollAnim = 0;
 		c->touchTimer = 0; c->boosting = 0;
@@ -292,6 +292,7 @@ static void carGroundCheck(Game* g, Car* c, float dt) {
 			c->grounded = 1;
 			c->groundN = n;
 			c->jumps = 0;
+			c->flipReset = 0;
 			// an Oberflaeche ausrichten
 			V2 tf = v2scale(v2(n.y, -n.x), (float)c->face);
 			float target = atan2f(tf.y, tf.x);
@@ -324,6 +325,7 @@ static void carControl(Game* g, Car* c, float dt) {
 	if (c->rollAnim > 0) c->rollAnim = fmaxf(0, c->rollAnim - dt * 4);
 	if (c->noGround > 0) c->noGround -= dt;
 	if (c->jumps > 0) c->jumpTimer += dt;
+	if (c->grounded) c->airTime = 0; else c->airTime += dt;
 
 	// Sprung / Doppelsprung / Flip
 	if (in->jumpPressed) {
@@ -333,8 +335,9 @@ static void carControl(Game* g, Car* c, float dt) {
 			c->grounded = 0; c->noGround = 0.12f;
 			c->jumps = 1; c->jumpTimer = 0;
 			g->events |= EV_JUMP; g->eventPos = c->pos;
-		} else if (c->jumps == 1 && c->jumpTimer < 1.5f) {
+		} else if ((c->jumps == 1 && (c->jumpTimer < 1.5f || c->flipReset)) || (c->jumps == 0 && c->airTime < 1.5f)) {
 			c->jumps = 2;
+			c->flipReset = 0;
 			V2 dir = v2norm(stick);
 			if (smag > 0.4f && fabsf(dir.x) > 0.3f) {
 				c->vel.x += dir.x * 12.5f;
@@ -454,6 +457,17 @@ static void carBall(Game* g, int ci) {
 	if (dist >= BALL_R) return;
 	V2 n = dist > 1e-4f ? v2scale(d, 1.0f / dist) : u;
 	float pen = BALL_R - dist;
+	// Flip-Reset: alle Raeder beruehren den Ball (Ball liegt unter dem Unterboden)
+	if (!c->grounded && ly < -CAR_HH && fabsf(lx) < CAR_HL * 0.9f && v2dot(n, u) < -0.75f && !c->flipReset) {
+		c->flipReset = 1;
+		c->jumps = 1;
+		c->jumpTimer = 0;
+		g->events |= EV_PAD;
+		for (int i = 0; i < 10; i++) {
+			float a = game_randf(&g->rng) * 2 * PI;
+			spawnParticle(g, v3(q.x, q.y, (game_randf(&g->rng) - 0.5f) * 1.2f), v3(cosf(a) * 4, sinf(a) * 4, 0), 0.4f, 0.15f, 0x7CFFFF);
+		}
+	}
 	b->pos = v2mad(b->pos, n, pen * 0.85f);
 	c->pos = v2mad(c->pos, n, -pen * 0.15f);
 	V2 vr = v2sub(b->vel, c->vel);
@@ -487,7 +501,7 @@ static void carBall(Game* g, int ci) {
 	}
 }
 
-static void carCar(Game* g, int i, int j) {
+static __attribute__((unused)) void carCar(Game* g, int i, int j) {
 	Car* a = &g->cars[i];
 	Car* b = &g->cars[j];
 	V2 d = v2sub(b->pos, a->pos);
@@ -648,12 +662,11 @@ static void physicsStep(Game* g, float dt) {
 			b->pos = v2mad(b->pos, b->vel, dt);
 			ballWorld(g, b);
 			for (int i = 0; i < g->ncars; i++) carBall(g, i);
+			ballWorld(g, b); // Ball nie von Autos in die Wand druecken lassen
 			if (b->pos.y < BALL_R + 0.05f && fabsf(b->vel.y) < 1.0f) b->vel.x *= 1 - 0.25f * dt; // Rollreibung
 			b->rot -= b->vel.x * dt / BALL_R;
 		}
 	}
-	for (int i = 0; i < g->ncars; i++)
-		for (int j = i + 1; j < g->ncars; j++) carCar(g, i, j);
 }
 
 static void scoreGoal(Game* g, int team) {
@@ -687,18 +700,12 @@ void game_update(Game* g, float dt) {
 	const int SUB = 2;
 	for (int s = 0; s < SUB; s++) physicsStep(g, dt / SUB);
 
-	// Boost-Pads und Boost-Partikel
-	for (int p = 0; p < g->npads; p++) {
-		Pad* pd = &g->pads[p];
-		if (pd->timer > 0) { pd->timer -= dt; continue; }
-		for (int i = 0; i < g->ncars; i++) {
-			Car* c = &g->cars[i];
-			if (fabsf(c->pos.x - pd->x) < 1.4f && c->pos.y < 1.8f && c->boost < 100) {
-				c->boost = fminf(100, c->boost + (pd->big ? 100 : 25));
-				pd->timer = pd->big ? 10 : 4;
-				if (c->human) g->events |= EV_PAD;
-				break;
-			}
+	// Boost laedt sich am Boden (und an Waenden) automatisch auf
+	for (int i = 0; i < g->ncars; i++) {
+		Car* c = &g->cars[i];
+		if (c->grounded && !c->boosting && c->boost < 100) {
+			c->boost = fminf(100, c->boost + 45.0f * dt);
+			if (c->human && c->boost >= 100) g->events |= EV_PAD;
 		}
 	}
 	for (int i = 0; i < g->ncars; i++) {

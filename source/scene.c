@@ -173,18 +173,20 @@ static void buildMisc(void) {
 
 // ---------------------------------------------------------------- Arena
 static float profTop(const MapDef* m, float ax) {
-	float W = m->W, H = m->H, R = m->R, GD = m->GD, GH = m->GH;
+	float W = m->W, H = m->H, R = m->R, GD = m->GD, G1 = ARENA_RB + m->GH;
 	if (ax <= W - R) return H;
 	if (ax <= W) { float d = ax - (W - R); return H - R + sqrtf(fmaxf(0, R * R - d * d)); }
-	if (ax <= W + GD - GOAL_RR) return GH;
+	if (ax <= W + GD - GOAL_RR) return G1;
 	float d = ax - (W + GD - GOAL_RR);
-	return GH - GOAL_RR + sqrtf(fmaxf(0, GOAL_RR * GOAL_RR - d * d));
+	return G1 - GOAL_RR + sqrtf(fmaxf(0, GOAL_RR * GOAL_RR - d * d));
 }
 static float profBottom(const MapDef* m, float ax) {
-	float W = m->W, GD = m->GD;
-	if (ax <= W + GD - GOAL_RF) return 0;
-	float d = ax - (W + GD - GOAL_RF);
-	return GOAL_RF - sqrtf(fmaxf(0, GOAL_RF * GOAL_RF - d * d));
+	float W = m->W, GD = m->GD, RB = ARENA_RB;
+	if (ax <= W - RB) return 0;
+	if (ax <= W) { float d = ax - (W - RB); return RB - sqrtf(fmaxf(0, RB * RB - d * d)); }
+	if (ax <= W + GD - GOAL_RR) return RB;
+	float d = ax - (W + GD - GOAL_RR);
+	return RB + GOAL_RR - sqrtf(fmaxf(0, GOAL_RR * GOAL_RR - d * d));
 }
 
 static void shiftZ(Mesh* m, int from, float dz) { for (int k = from; k < m->n; k++) m->v[k].z += dz; }
@@ -370,9 +372,7 @@ static void buildArena(const MapDef* mp) {
 	}
 	for (int t = 0; t < 2; t++) {
 		float s = t == 0 ? -1.0f : 1.0f;
-		unsigned gc = col_mix(mp->floorB, teamCol(t), 0.35f);
-		float x0 = s < 0 ? -XE : W, x1 = s < 0 ? -W : XE;
-		mesh_quad(&s_arenaLit, v3(x0, 0, Z), v3(x1, 0, Z), v3(x1, 0, -Z), v3(x0, 0, -Z), col_mul(gc, 0.7f));
+		(void)s;
 	}
 	// Linien
 	unsigned lc = mp->line;
@@ -382,8 +382,7 @@ static void buildArena(const MapDef* mp) {
 		float s = t == 0 ? -1.0f : 1.0f;
 		float x = s * (W - 6);
 		mesh_quad(&s_arenaLit, v3(x - 0.1f, 0.02f, Z), v3(x + 0.1f, 0.02f, Z), v3(x + 0.1f, 0.02f, -Z), v3(x - 0.1f, 0.02f, -Z), lc);
-		float gx = s * W;
-		mesh_quad(&s_arenaUnlit, v3(gx - 0.15f, 0.025f, Z), v3(gx + 0.15f, 0.025f, Z), v3(gx + 0.15f, 0.025f, -Z), v3(gx - 0.15f, 0.025f, -Z), col_mix(teamCol(t), 0xFFFFFF, 0.3f));
+		(void)lc;
 	}
 	// Rueckwand (z = -Z) als Streifen zwischen Boden- und Deckenprofil
 	float step = 0.5f;
@@ -409,22 +408,17 @@ static void buildArena(const MapDef* mp) {
 	// Wandpaneele
 	for (float x = -W + 4; x < W - 3; x += 4) {
 		float t = profTop(mp, fabsf(x)) - 0.6f;
-		mesh_quad(&s_arenaUnlit, v3(x - 0.06f, 0.6f, -Z + 0.03f), v3(x + 0.06f, 0.6f, -Z + 0.03f), v3(x + 0.06f, t, -Z + 0.03f), v3(x - 0.06f, t, -Z + 0.03f), col_mul(mp->wallAccent, 0.8f));
+		{ float yb0 = profBottom(mp, fabsf(x)) + 0.6f; mesh_quad(&s_arenaUnlit, v3(x - 0.06f, yb0, -Z + 0.03f), v3(x + 0.06f, yb0, -Z + 0.03f), v3(x + 0.06f, t, -Z + 0.03f), v3(x - 0.06f, t, -Z + 0.03f), col_mul(mp->wallAccent, 0.8f)); }
 	}
-	mesh_quad(&s_arenaUnlit, v3(-W + 0.5f, GH + 0.8f, -Z + 0.04f), v3(W - 0.5f, GH + 0.8f, -Z + 0.04f), v3(W - 0.5f, GH + 1.0f, -Z + 0.04f), v3(-W + 0.5f, GH + 1.0f, -Z + 0.04f), mp->wallAccent);
+	{ float yb = ARENA_RB + GH + 0.8f; mesh_quad(&s_arenaUnlit, v3(-W + 0.5f, yb, -Z + 0.04f), v3(W - 0.5f, yb, -Z + 0.04f), v3(W - 0.5f, yb + 0.2f, -Z + 0.04f), v3(-W + 0.5f, yb + 0.2f, -Z + 0.04f), mp->wallAccent); }
 	// Tornetz
 	for (int t = 0; t < 2; t++) {
 		float s = t == 0 ? -1.0f : 1.0f;
 		unsigned nc = col_mix(teamCol(t), 0xFFFFFF, 0.5f);
-		for (float y = 0.8f; y < GH; y += 0.8f) {
-			float xa = s * W, xb = s * (XE - (y < GOAL_RF ? GOAL_RF - sqrtf(fmaxf(0, GOAL_RF * GOAL_RF - (GOAL_RF - y) * (GOAL_RF - y))) : 0));
-			if (y > GH - GOAL_RR) { float d = y - (GH - GOAL_RR); xb = s * (W + GD - GOAL_RR + sqrtf(fmaxf(0, GOAL_RR * GOAL_RR - d * d))); }
-			mesh_beam(&s_arenaUnlit, v3(xa, y, -Z + 0.06f), v3(xb, y, -Z + 0.06f), 0.025f, nc);
-		}
-		for (float x = W + 0.8f; x < XE; x += 0.8f) {
-			float ax = x;
-			mesh_beam(&s_arenaUnlit, v3(s * ax, profBottom(mp, ax), -Z + 0.06f), v3(s * ax, profTop(mp, ax), -Z + 0.06f), 0.025f, nc);
-		}
+		for (float x = W + 0.7f; x < XE - 0.05f; x += 0.7f)
+			mesh_beam(&s_arenaUnlit, v3(s * x, profBottom(mp, x), -Z + 0.06f), v3(s * x, profTop(mp, x), -Z + 0.06f), 0.025f, nc);
+		for (float y = ARENA_RB + 0.7f; y < ARENA_RB + GH - 0.05f; y += 0.7f)
+			mesh_beam(&s_arenaUnlit, v3(s * W, y, -Z + 0.06f), v3(s * (XE - 0.05f), y, -Z + 0.06f), 0.025f, nc);
 	}
 	// Waende / Decke / Tor als Extrusion entlang z
 	Seg segs[MAX_SEGS]; int ns;
@@ -462,9 +456,11 @@ static void buildArena(const MapDef* mp) {
 	for (int t = 0; t < 2; t++) {
 		float x = (t == 0 ? -1 : 1) * W;
 		unsigned tc = col_mix(teamCol(t), 0xFFFFFF, 0.15f);
-		mesh_beam(&s_arenaUnlit, v3(x, 0, Z), v3(x, GH, Z), 0.2f, tc);
-		mesh_beam(&s_arenaUnlit, v3(x, 0, -Z + 0.1f), v3(x, GH, -Z + 0.1f), 0.2f, tc);
-		mesh_beam(&s_arenaUnlit, v3(x, GH, -Z), v3(x, GH, Z), 0.2f, tc);
+		float y0 = ARENA_RB, y1 = ARENA_RB + GH;
+		mesh_beam(&s_arenaUnlit, v3(x, y0, Z), v3(x, y1, Z), 0.2f, tc);
+		mesh_beam(&s_arenaUnlit, v3(x, y0, -Z + 0.1f), v3(x, y1, -Z + 0.1f), 0.2f, tc);
+		mesh_beam(&s_arenaUnlit, v3(x, y1, -Z), v3(x, y1, Z), 0.2f, tc);
+		mesh_beam(&s_arenaUnlit, v3(x, y0, -Z), v3(x, y0, Z), 0.2f, tc);
 	}
 	buildDecor(mp);
 }
@@ -552,9 +548,10 @@ void scene_camera_update(Camera* cam, const Game* g, float dt) {
 	for (int i = 0; i < g->ncars; i++) if (g->cars[i].human) me = &g->cars[i];
 	float bx = g->ball.pos.x, by = g->ball.pos.y;
 	float tx = me ? lerpf(me->pos.x, bx, cam->ballCam ? 0.8f : 0.55f) : bx;
-	float lim = g->map.W + g->map.GD - 8.5f;
+	float lim = fmaxf(0, g->map.W + g->map.GD - 15.0f);
 	tx = clampf(tx, -lim, lim);
-	float ty = 7.2f + fmaxf(0, by - 7) * 0.45f;
+	float hh = g->map.H * 0.5f;
+	float ty = hh - 0.5f + (by - hh) * 0.2f;
 	float k = clampf(dt * 4, 0, 1);
 	cam->x += (tx - cam->x) * k;
 	cam->y += (ty - cam->y) * k;
@@ -563,8 +560,8 @@ void scene_camera_update(Camera* cam, const Game* g, float dt) {
 		sx = sinf(g->gameTime * 71) * g->shake * 0.6f;
 		sy = cosf(g->gameTime * 59) * g->shake * 0.6f;
 	}
-	cam->eye = v3(cam->x + sx, cam->y + sy, 20.5f);
-	cam->target = v3(cam->x + sx, cam->y - 2.2f + sy, 0);
+	cam->eye = v3(cam->x + sx, cam->y + 1.5f + sy, 27.0f);
+	cam->target = v3(cam->x + sx, cam->y + sy, 0);
 }
 
 static void drawWorld(const Game* g) {
