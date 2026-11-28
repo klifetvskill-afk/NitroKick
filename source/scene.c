@@ -609,31 +609,53 @@ static void drawShadow(float x, float y, float size, float z) {
 
 static float carZ(int i) { static const float zz[6] = { 0.0f, 0.0f, -0.9f, 0.9f, 0.9f, -0.9f }; return zz[i % 6]; }
 
+#define CAM_TAN 0.4142f            // tan(FOVY / 2)
+#define CAM_ASPECT (400.0f / 240.0f)
+
+// Zielausschnitt: alle Autos und der Ball sollen im Bild sein
+static void cameraTarget(const Game* g, float* tx, float* ty, float* td) {
+	float minx = g->ball.pos.x, maxx = minx, miny = g->ball.pos.y, maxy = miny;
+	if (g->ball.hidden) { minx = 1e9f; maxx = -1e9f; miny = 1e9f; maxy = -1e9f; }
+	for (int i = 0; i < g->ncars; i++) {
+		V2 p = g->cars[i].pos;
+		minx = fminf(minx, p.x); maxx = fmaxf(maxx, p.x);
+		miny = fminf(miny, p.y); maxy = fmaxf(maxy, p.y);
+	}
+	if (minx > maxx) { minx = maxx = 0; miny = maxy = g->map.H * 0.5f; }
+	const float mx = 7.0f, my = 4.0f;                   // Rand um die Objekte
+	float hw = (maxx - minx) * 0.5f + mx, hh = (maxy - miny) * 0.5f + my;
+	float dMin = 16.0f, dMax = (g->map.W + g->map.GD + 3.0f) / (CAM_TAN * CAM_ASPECT); // ganz nah ... ganze Arena
+	float d = fmaxf(hw / (CAM_TAN * CAM_ASPECT), hh / CAM_TAN);
+	d = clampf(d, dMin, dMax);
+	float cx = (minx + maxx) * 0.5f, cy = (miny + maxy) * 0.5f;
+	// nicht zu weit ueber die Arena hinaus schauen
+	float viewHW = CAM_TAN * CAM_ASPECT * d, viewHH = CAM_TAN * d;
+	float limX = fmaxf(0, g->map.W + g->map.GD + 2 - viewHW);
+	cx = clampf(cx, -limX, limX);
+	float lo = viewHH - 2.0f, hi = g->map.H - viewHH + 2.5f;
+	cy = lo <= hi ? clampf(cy, lo, hi) : g->map.H * 0.5f;
+	*tx = cx; *ty = cy; *td = d;
+}
+
 void scene_camera_reset(Camera* cam, const Game* g) {
-	cam->x = g->ball.pos.x * 0.5f;
-	cam->y = 9;
-	scene_camera_update(cam, g, 1);
+	cameraTarget(g, &cam->x, &cam->y, &cam->dist);
+	scene_camera_update(cam, g, 0);
 }
 
 void scene_camera_update(Camera* cam, const Game* g, float dt) {
-	const Car* me = NULL;
-	for (int i = 0; i < g->ncars; i++) if (g->cars[i].human) me = &g->cars[i];
-	float bx = g->ball.pos.x, by = g->ball.pos.y;
-	float tx = me ? lerpf(me->pos.x, bx, cam->ballCam ? 0.8f : 0.55f) : bx;
-	float lim = fmaxf(0, g->map.W + g->map.GD - 0.6f * (g->map.H * 1.28f + 1.0f));
-	tx = clampf(tx, -lim, lim);
-	float hh = g->map.H * 0.5f;
-	float ty = hh - 0.5f + (by - hh) * 0.2f;
-	float k = clampf(dt * 4, 0, 1);
+	float tx, ty, td;
+	cameraTarget(g, &tx, &ty, &td);
+	float k = clampf(dt * 3.5f, 0, 1);
+	float kz = clampf(dt * (td > cam->dist ? 3.0f : 1.6f), 0, 1); // schnell raus, sanft rein
 	cam->x += (tx - cam->x) * k;
 	cam->y += (ty - cam->y) * k;
+	cam->dist += (td - cam->dist) * kz;
 	float sx = 0, sy = 0;
 	if (g->shake > 0) {
 		sx = sinf(g->gameTime * 71) * g->shake * 0.6f;
 		sy = cosf(g->gameTime * 59) * g->shake * 0.6f;
 	}
-	float cz = g->map.H * 1.28f + 1.0f;
-	cam->eye = v3(cam->x + sx, cam->y + 1.5f + sy, cz);
+	cam->eye = v3(cam->x + sx, cam->y + 1.2f + sy, cam->dist);
 	cam->target = v3(cam->x + sx, cam->y + sy, 0);
 }
 
@@ -646,9 +668,10 @@ static const Env s_env[5] = {
 	{ 0x9098C8, 0x30344A, 60, 1.0f / 200, 0.40f },   // Orbit
 };
 
+static float s_camDist = 27;
 static void drawWorld(const Game* g) {
 	const Env* e = &s_env[g->map.theme % 5];
-	gfx_set_env(e->sky, e->gnd, g->map.skyLow, e->fogStart, e->fogDens, e->fogMax);
+	gfx_set_env(e->sky, e->gnd, g->map.skyLow, e->fogStart + fmaxf(0, s_camDist - 27), e->fogDens, e->fogMax); // Nebel wandert mit dem Zoom
 	gfx_draw(&s_sky, NULL, WHITE, 1, GFX_NOFOG);
 	gfx_draw(&s_arenaLit, NULL, WHITE, 1, 1);
 	gfx_draw(&s_arenaUnlit, NULL, WHITE, 1, 0);
@@ -710,6 +733,7 @@ static void drawWorld(const Game* g) {
 void scene_draw_game(const Game* g, const Camera* cam) {
 	M4 view = m4lookAt(cam->eye, cam->target, v3(0, 1, 0));
 	gfx_begin3d(&view, FOVY, s_lightDir);
+	s_camDist = cam->eye.z;
 	drawWorld(g);
 }
 

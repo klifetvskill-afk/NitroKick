@@ -6,6 +6,7 @@
 typedef struct {
 	V3 eye, target;
 	float x, y;       // geglaettete Kameraposition
+	float dist;       // geglaetteter Abstand (Zoom)
 	int ballCam;
 } Camera;
 
