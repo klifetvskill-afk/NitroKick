@@ -194,7 +194,6 @@ static void draw_magician(float x, float y, float alpha, int real, float bow) {
 	ink_limb(26, -28, 27.2f, -30, 2.6f, 2.6f, col_alpha(C_WHITE, a), 0.6f);
 	if ((B.t / 6) % 3 == 0) ink_star(37, -46, 3, B.t * 0.2f, col_alpha(C_MUSTARD, a), 0.6f);
 	/* head: long angular face, goatee, hooked nose, sly grin */
-	uint32_t skin = col_alpha(col_mix(HEXC(0xe8d6c0), C_WHITE, fl), a);
 	ink_set_alpha(a);
 	float face[16] = { -10, -40, 10, -40, 12, -30, 9, -20, 4, -14, -4, -14, -9, -20, -12, -30 };
 	ink_poly(face, 8, col_mix(HEXC(0xe8d6c0), C_WHITE, fl), 1.6f);
