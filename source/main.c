@@ -20,7 +20,8 @@ void gfx3ds_exit(void);
 
 #define SAVE_DIR "sdmc:/3ds/NitroKick"
 #define SAVE_PATH SAVE_DIR "/save.bin"
-#define SAVE_MAGIC 0x4E4B5333u // "NKS3"
+#define SAVE_MAGIC 0x4E4B5334u // "NKS4"
+#define SAVE_MAGIC_V3 0x4E4B5333u
 #define SAVE_MAGIC_OLD 0x4E4B5332u
 
 // ---------------------------------------------------------------- Daten
@@ -36,7 +37,16 @@ typedef struct {
 	CarStyle style[2];  // eigene Kombi fuer Team Blau [0] und Orange [1]
 	u8 map, teamSize, difficulty, minutesIdx, sound, previewTeam, playerTeam, pad;
 	u32 wins, losses, goals;
+	char name[24];      // Spielername (UTF-8)
+	u8 avatar, avatarColor, bannerPattern, bannerColor;
 } SaveData;
+
+typedef struct { // Speicherstand v1.0.7
+	u32 magic;
+	CarStyle style[2];
+	u8 map, teamSize, difficulty, minutesIdx, sound, previewTeam, playerTeam, pad;
+	u32 wins, losses, goals;
+} SaveDataV3;
 
 typedef struct { // alter Speicherstand (v1.0.0 - v1.0.6)
 	u32 magic;
@@ -44,6 +54,16 @@ typedef struct { // alter Speicherstand (v1.0.0 - v1.0.6)
 	u8 map, teamSize, difficulty, minutesIdx, sound, previewTeam;
 	u32 wins, losses, goals;
 } SaveDataOld;
+
+#define NUM_AVATARS 8
+#define NUM_BANNERS 6
+#define NUM_BANNER_COLORS 8
+static const char* avatarNames[NUM_AVATARS] = { "Ball", "Auto", "Stern", "Krone", "Blitz", "Flamme", "Pokal", "Smiley" };
+static const char* bannerNames[NUM_BANNERS] = { "Verlauf", "Streifen", "Karos", "Punkte", "Speed", "Zickzack" };
+static const unsigned bannerCols[NUM_BANNER_COLORS][2] = {
+	{ 0x1E4FD8, 0x29E6FF }, { 0xFF5A1E, 0xFFD23F }, { 0x8E5CFF, 0xFF4FD8 }, { 0x1B8A4A, 0xB6FF3A },
+	{ 0x26262C, 0xE53935 }, { 0x0B1020, 0xA9B2BD }, { 0xFF3D6B, 0xFFB01E }, { 0x16307A, 0xF4F4F4 } };
+static const char* bannerColNames[NUM_BANNER_COLORS] = { "Ozean", "Feuer", "Neon", "Gift", "Schatten", "Chrom", "Sonnenuntergang", "Nacht" };
 
 static SaveData s_save;
 
@@ -57,6 +77,8 @@ static void saveDefaults(void) {
 	s_save.difficulty = 1;
 	s_save.minutesIdx = 1;
 	s_save.sound = 1;
+	strcpy(s_save.name, "Spieler");
+	s_save.avatar = 0; s_save.avatarColor = 5; s_save.bannerPattern = 1; s_save.bannerColor = 0;
 }
 
 static void saveLoad(void) {
@@ -68,6 +90,10 @@ static void saveLoad(void) {
 	size_t n = fread(&d, 1, sizeof(d), f);
 	fclose(f);
 	if (n == sizeof(d) && d.magic == SAVE_MAGIC) s_save = d;
+	else if (n >= sizeof(SaveDataV3) && d.magic == SAVE_MAGIC_V3) {
+		memcpy(&s_save, &d, sizeof(SaveDataV3)); // Profil bleibt auf Standardwerten
+		s_save.magic = SAVE_MAGIC;
+	}
 	else if (n >= sizeof(SaveDataOld) && d.magic == SAVE_MAGIC_OLD) {
 		SaveDataOld o;
 		memcpy(&o, &d, sizeof(o));
@@ -82,6 +108,10 @@ static void saveLoad(void) {
 		st->wheel %= NUM_WHEELS; st->topper %= NUM_TOPPERS; st->trail %= NUM_TRAILS;
 	}
 	s_save.previewTeam &= 1; s_save.playerTeam &= 1;
+	s_save.name[sizeof(s_save.name) - 1] = 0;
+	if (!s_save.name[0]) strcpy(s_save.name, "Spieler");
+	s_save.avatar %= NUM_AVATARS; s_save.avatarColor %= NUM_ACCENTS;
+	s_save.bannerPattern %= NUM_BANNERS; s_save.bannerColor %= NUM_BANNER_COLORS;
 	s_save.map %= NUM_MAPS; if (s_save.teamSize < 1 || s_save.teamSize > 3) s_save.teamSize = 1;
 	s_save.difficulty %= 3; s_save.minutesIdx %= 3;
 }
@@ -139,8 +169,120 @@ static void header(const char* t) {
 	text(160, 7, 0.7f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%s", t);
 }
 
+
+// ---------------------------------------------------------------- Profil: Bild, Banner, Spielerkarte
+static void tri(float x0, float y0, float x1, float y1, float x2, float y2, u32 c) {
+	C2D_DrawTriangle(x0, y0, c, x1, y1, c, x2, y2, c, 0.5f);
+}
+static void drawAvatar(float cx, float cy, float r, int icon, unsigned colIdx) {
+	unsigned bg = g_accentColors[colIdx % NUM_ACCENTS];
+	u32 white = RGBA(255, 255, 255, 255), dark = RGBA(25, 28, 40, 255);
+	u32 fg = (colIdx % NUM_ACCENTS == 0 || colIdx % NUM_ACCENTS == 3 || colIdx % NUM_ACCENTS == 10) ? dark : white;
+	C2D_DrawCircleSolid(cx, cy, 0.5f, r + 2, RGBA(255, 255, 255, 255));
+	C2D_DrawCircleSolid(cx, cy, 0.5f, r, hexc(bg, 255));
+	float k = r / 20.0f;
+	switch (icon % NUM_AVATARS) {
+	case 0: // Ball
+		C2D_DrawCircleSolid(cx, cy, 0.5f, 12 * k, white);
+		C2D_DrawCircleSolid(cx, cy, 0.5f, 4 * k, dark);
+		for (int i = 0; i < 5; i++) {
+			float a = -PI / 2 + i * 2 * PI / 5;
+			C2D_DrawCircleSolid(cx + cosf(a) * 9 * k, cy + sinf(a) * 9 * k, 0.5f, 2.6f * k, dark);
+		}
+		break;
+	case 1: // Auto
+		rect(cx - 13 * k, cy - 2 * k, 26 * k, 8 * k, fg);
+		tri(cx - 8 * k, cy - 2 * k, cx - 3 * k, cy - 9 * k, cx + 6 * k, cy - 2 * k, fg);
+		rect(cx - 3 * k, cy - 9 * k, 6 * k, 7 * k, fg);
+		C2D_DrawCircleSolid(cx - 7 * k, cy + 7 * k, 0.5f, 3.5f * k, dark);
+		C2D_DrawCircleSolid(cx + 7 * k, cy + 7 * k, 0.5f, 3.5f * k, dark);
+		break;
+	case 2: // Stern
+		for (int i = 0; i < 5; i++) {
+			float a = -PI / 2 + i * 2 * PI / 5, b1 = a - PI / 5, b2 = a + PI / 5;
+			tri(cx + cosf(a) * 13 * k, cy + sinf(a) * 13 * k, cx + cosf(b1) * 5.5f * k, cy + sinf(b1) * 5.5f * k, cx + cosf(b2) * 5.5f * k, cy + sinf(b2) * 5.5f * k, fg);
+		}
+		C2D_DrawCircleSolid(cx, cy, 0.5f, 5.6f * k, fg);
+		break;
+	case 3: // Krone
+		rect(cx - 11 * k, cy + 1 * k, 22 * k, 7 * k, fg);
+		tri(cx - 11 * k, cy + 2 * k, cx - 11 * k, cy - 10 * k, cx - 3 * k, cy + 2 * k, fg);
+		tri(cx - 5 * k, cy + 2 * k, cx, cy - 12 * k, cx + 5 * k, cy + 2 * k, fg);
+		tri(cx + 3 * k, cy + 2 * k, cx + 11 * k, cy - 10 * k, cx + 11 * k, cy + 2 * k, fg);
+		break;
+	case 4: // Blitz
+		tri(cx + 3 * k, cy - 14 * k, cx - 8 * k, cy + 2 * k, cx + 1 * k, cy + 2 * k, fg);
+		tri(cx - 1 * k, cy - 2 * k, cx + 8 * k, cy - 2 * k, cx - 3 * k, cy + 14 * k, fg);
+		break;
+	case 5: // Flamme
+		C2D_DrawCircleSolid(cx, cy + 4 * k, 0.5f, 8 * k, fg);
+		tri(cx - 8 * k, cy + 3 * k, cx + 2 * k, cy - 14 * k, cx + 8 * k, cy + 3 * k, fg);
+		C2D_DrawCircleSolid(cx, cy + 6 * k, 0.5f, 4 * k, hexc(bg, 255));
+		break;
+	case 6: // Pokal
+		rect(cx - 9 * k, cy - 11 * k, 18 * k, 10 * k, fg);
+		C2D_DrawCircleSolid(cx, cy - 2 * k, 0.5f, 7 * k, fg);
+		rect(cx - 2 * k, cy + 3 * k, 4 * k, 6 * k, fg);
+		rect(cx - 7 * k, cy + 9 * k, 14 * k, 3 * k, fg);
+		break;
+	case 7: // Smiley
+		C2D_DrawCircleSolid(cx, cy, 0.5f, 13 * k, RGBA(255, 210, 63, 255));
+		C2D_DrawCircleSolid(cx - 4.5f * k, cy - 3 * k, 0.5f, 2 * k, dark);
+		C2D_DrawCircleSolid(cx + 4.5f * k, cy - 3 * k, 0.5f, 2 * k, dark);
+		for (int i = 0; i <= 8; i++) {
+			float a = PI * (0.15f + 0.7f * i / 8);
+			C2D_DrawCircleSolid(cx + cosf(a) * 7 * k, cy + 1 * k + sinf(a) * 6 * k, 0.5f, 1.3f * k, dark);
+		}
+		break;
+	}
+}
+
+static void drawBanner(float x, float y, float w, float h, int pattern, int colIdx) {
+	unsigned a = bannerCols[colIdx % NUM_BANNER_COLORS][0], b = bannerCols[colIdx % NUM_BANNER_COLORS][1];
+	u32 ca = hexc(a, 255), cb = hexc(b, 255);
+	C2D_DrawRectangle(x, y, 0.5f, w, h, ca, cb, ca, cb);
+	u32 ov = hexc(b, 90), ov2 = hexc(a, 140);
+	switch (pattern % NUM_BANNERS) {
+	case 0: break;
+	case 1: for (float sx = x + 6; sx < x + w - 4; sx += 16) rect(sx, y, 6, h, ov); break;
+	case 2:
+		for (int i = 0; i * 8 < w; i++)
+			for (int j = 0; j * 8 < h; j++)
+				if ((i + j) & 1) rect(x + i * 8, y + j * 8, fminf(8, w - i * 8), fminf(8, h - j * 8), ov2);
+		break;
+	case 3:
+		for (float px = x + 8; px < x + w - 4; px += 14)
+			for (float py = y + 7; py < y + h - 3; py += 12) C2D_DrawCircleSolid(px, py, 0.5f, 2.5f, ov);
+		break;
+	case 4:
+		for (int i = 0; i < 7; i++) {
+			float ly = y + 4 + i * (h - 8) / 6.0f, lw = w * (0.25f + 0.1f * ((i * 37) % 5));
+			rect(x + w - lw, ly, lw, 2, hexc(0xFFFFFF, 90));
+		}
+		break;
+	case 5:
+		for (float sx = x; sx < x + w - 8; sx += 16) {
+			C2D_DrawLine(sx, y + h - 4, ov, sx + 8, y + 4, ov, 3, 0.5f);
+			C2D_DrawLine(sx + 8, y + 4, ov, sx + 16 > x + w ? x + w : sx + 16, y + h - 4, ov, 3, 0.5f);
+		}
+		break;
+	}
+	frame(x, y, w, h, 1, RGBA(255, 255, 255, 160));
+}
+
+static void drawPlayerCard(float x, float y, float w, float h, int team) {
+	drawBanner(x, y, w, h, s_save.bannerPattern, s_save.bannerColor);
+	rect(x, y + h - 4, w, 4, team ? hexc(0xFF8A1E, 255) : hexc(0x2F7BFF, 255));
+	float r = h * 0.36f;
+	drawAvatar(x + 6 + r, y + h * 0.48f, r, s_save.avatar, s_save.avatarColor);
+	text(x + 14 + 2 * r + 1, y + h * 0.18f + 1, 0.6f, RGBA(0, 0, 0, 150), 0, "%s", s_save.name);
+	text(x + 14 + 2 * r, y + h * 0.18f, 0.6f, RGBA(255, 255, 255, 255), 0, "%s", s_save.name);
+	text(x + 14 + 2 * r, y + h * 0.58f, 0.42f, RGBA(255, 255, 255, 220), 0, "Siege %lu   Tore %lu", (unsigned long)s_save.wins, (unsigned long)s_save.goals);
+}
+
 // ---------------------------------------------------------------- Zustand
-enum { APP_TITLE, APP_SETUP, APP_GARAGE, APP_HELP, APP_MATCH, APP_PAUSE, APP_RESULT };
+enum { APP_TITLE, APP_SETUP, APP_GARAGE, APP_HELP, APP_MATCH, APP_PAUSE, APP_RESULT, APP_PROFILE };
+static int s_wantKeyboard = 0;
 static int s_app = APP_TITLE;
 static int s_sel = 0;
 static Game s_game;       // Laufendes Spiel
@@ -236,7 +378,7 @@ static void drawTopHud(const Game* g) {
 		textShadow(200, 70, 2.2f * sc, c, C2D_AlignCenter, "TOR!");
 		const Car* sc_ = g->ball.lastTouch >= 0 ? &g->cars[g->ball.lastTouch] : NULL;
 		if (sc_ && sc_->team == g->lastGoalTeam)
-			text(200, 140, 0.6f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%s", sc_->human ? "Du hast getroffen!" : (sc_->team == 0 ? "Tor fuer Blau" : "Tor fuer Orange"));
+			text(200, 140, 0.6f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%s", sc_->human ? "Tor von dir!" : (sc_->team == 0 ? "Tor fuer Blau" : "Tor fuer Orange"));
 		else text(200, 140, 0.6f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "Eigentor!");
 	}
 	// Boost-Anzeige unten rechts
@@ -331,24 +473,74 @@ static int wrapi(int v, int n) { return ((v % n) + n) % n; }
 
 static void doTitle(u32 kDown) {
 	bottomBg();
-	text(160, 12, 0.5f, RGBA(150, 170, 210, 255), C2D_AlignCenter, "Siege %lu  |  Niederlagen %lu  |  Tore %lu",
-	     (unsigned long)s_save.wins, (unsigned long)s_save.losses, (unsigned long)s_save.goals);
-	static const char* items[5] = { "Spielen", "Garage", "Steuerung", "", "Beenden" };
+	static const char* items[6] = { "Spielen", "Garage", "Profil", "Steuerung", "", "Beenden" };
 	char snd[32]; snprintf(snd, sizeof snd, "Ton: %s", s_save.sound ? "An" : "Aus");
-	if (kDown & KEY_DOWN) { s_sel = wrapi(s_sel + 1, 5); audio_play(SFX_CLICK, 0.5f); }
-	if (kDown & KEY_UP) { s_sel = wrapi(s_sel - 1, 5); audio_play(SFX_CLICK, 0.5f); }
+	if (kDown & KEY_DOWN) { s_sel = wrapi(s_sel + 1, 6); audio_play(SFX_CLICK, 0.5f); }
+	if (kDown & KEY_UP) { s_sel = wrapi(s_sel - 1, 6); audio_play(SFX_CLICK, 0.5f); }
 	int act = (kDown & KEY_A) ? s_sel : -1;
-	for (int i = 0; i < 5; i++) {
-		const char* l = i == 3 ? snd : items[i];
-		if (button(60, 36 + i * 39, 200, 33, l, s_sel == i, RGBA(41, 120, 220, 255))) { s_sel = i; act = i; }
+	for (int i = 0; i < 6; i++) {
+		const char* l = i == 4 ? snd : items[i];
+		if (button(60, 10 + i * 37, 200, 31, l, s_sel == i, i == 0 ? RGBA(40, 180, 90, 255) : RGBA(41, 120, 220, 255))) { s_sel = i; act = i; }
 	}
 	if (act >= 0) audio_play(SFX_CLICK, 0.7f);
 	switch (act) {
 	case 0: s_app = APP_SETUP; s_sel = 5; break;
 	case 1: s_app = APP_GARAGE; s_sel = 0; break;
-	case 2: s_app = APP_HELP; break;
-	case 3: s_save.sound = !s_save.sound; audio_set_enabled(s_save.sound); saveWrite(); break;
-	case 4: s_quit = 1; break;
+	case 2: s_app = APP_PROFILE; s_sel = 0; break;
+	case 3: s_app = APP_HELP; break;
+	case 4: s_save.sound = !s_save.sound; audio_set_enabled(s_save.sound); saveWrite(); break;
+	case 5: s_quit = 1; break;
+	}
+}
+
+static void doProfile(u32 kDown) {
+	bottomBg();
+	header("Profil");
+	Row rows[5];
+	rows[0].label = "Name"; snprintf(rows[0].value, 48, "%s", s_save.name); rows[0].swatch = 0xFFFFFFFFu;
+	rows[1].label = "Profilbild"; snprintf(rows[1].value, 48, "%s", avatarNames[s_save.avatar]); rows[1].swatch = 0xFFFFFFFFu;
+	rows[2].label = "Bildfarbe"; snprintf(rows[2].value, 48, "Farbe %d", s_save.avatarColor + 1); rows[2].swatch = g_accentColors[s_save.avatarColor];
+	rows[3].label = "Banner"; snprintf(rows[3].value, 48, "%s", bannerNames[s_save.bannerPattern]); rows[3].swatch = 0xFFFFFFFFu;
+	rows[4].label = "Bannerfarbe"; snprintf(rows[4].value, 48, "%s", bannerColNames[s_save.bannerColor]); rows[4].swatch = bannerCols[s_save.bannerColor][1];
+	if (kDown & KEY_DOWN) { s_sel = wrapi(s_sel + 1, 5); audio_play(SFX_CLICK, 0.5f); }
+	if (kDown & KEY_UP) { s_sel = wrapi(s_sel - 1, 5); audio_play(SFX_CLICK, 0.5f); }
+	int change = 0, row = s_sel;
+	if (kDown & KEY_LEFT) change = -1;
+	if (kDown & KEY_RIGHT) change = 1;
+	if ((kDown & KEY_A) && s_sel == 0) s_wantKeyboard = 1;
+	for (int i = 0; i < 5; i++) {
+		int r = optionRow(40 + i * 30, &rows[i], s_sel == i);
+		if (r == -1 || r == 1) { s_sel = i; row = i; change = r; }
+		else if (r == 2) { s_sel = i; if (i == 0) s_wantKeyboard = 1; }
+	}
+	if (s_sel == 0) text(160, 192, 0.42f, RGBA(170, 190, 230, 255), C2D_AlignCenter, "A oder antippen: Name eingeben");
+	if (change && row > 0) {
+		audio_play(SFX_CLICK, 0.6f);
+		switch (row) {
+		case 1: s_save.avatar = wrapi(s_save.avatar + change, NUM_AVATARS); break;
+		case 2: s_save.avatarColor = wrapi(s_save.avatarColor + change, NUM_ACCENTS); break;
+		case 3: s_save.bannerPattern = wrapi(s_save.bannerPattern + change, NUM_BANNERS); break;
+		case 4: s_save.bannerColor = wrapi(s_save.bannerColor + change, NUM_BANNER_COLORS); break;
+		}
+	}
+	int back = button(110, 208, 100, 28, "Fertig", 0, 0);
+	if (kDown & (KEY_B | KEY_START)) back = 1;
+	if (back) { audio_play(SFX_CLICK, 0.6f); saveWrite(); s_app = APP_TITLE; s_sel = 2; }
+}
+
+static void openNameKeyboard(void) {
+	SwkbdState kb;
+	char buf[sizeof(s_save.name)];
+	swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, 16);
+	swkbdSetHintText(&kb, "Dein Spielername");
+	swkbdSetInitialText(&kb, s_save.name);
+	swkbdSetValidation(&kb, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
+	swkbdSetButton(&kb, SWKBD_BUTTON_LEFT, "Abbrechen", false);
+	swkbdSetButton(&kb, SWKBD_BUTTON_RIGHT, "OK", true);
+	memset(buf, 0, sizeof buf);
+	if (swkbdInputText(&kb, buf, sizeof buf) == SWKBD_BUTTON_CONFIRM && buf[0]) {
+		snprintf(s_save.name, sizeof s_save.name, "%s", buf);
+		saveWrite();
 	}
 }
 
@@ -489,7 +681,7 @@ static void doResult(u32 kDown) {
 		const Car* c = &g->cars[i];
 		float y = 114 + i * 14;
 		rect(14, y + 3, 8, 8, c->team == 0 ? hexc(0x5AA0FF, 255) : hexc(0xFFA24A, 255));
-		text(28, y, 0.42f, RGBA(255, 255, 255, 255), 0, "%s", c->human ? "Du" : (c->team == g->cars[0].team ? "Mitspieler (Bot)" : "Gegner (Bot)"));
+		text(28, y, 0.42f, RGBA(255, 255, 255, 255), 0, "%s", c->human ? s_save.name : (c->team == g->cars[0].team ? "Mitspieler (Bot)" : "Gegner (Bot)"));
 		text(200, y, 0.42f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%d", c->goals);
 		text(260, y, 0.42f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "%d", c->shots);
 	}
@@ -527,6 +719,7 @@ int main(int argc, char** argv) {
 
 	u64 last = osGetTime();
 	while (aptMainLoop() && !s_quit) {
+		if (s_wantKeyboard) { s_wantKeyboard = 0; openNameKeyboard(); last = osGetTime(); }
 		hidScanInput();
 		u32 kDown = hidKeysDown(), kHeld = hidKeysHeld();
 		s_touchDown = (kDown & KEY_TOUCH) != 0;
@@ -571,10 +764,11 @@ int main(int argc, char** argv) {
 		C2D_TextBufClear(s_tbuf);
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 		const Game* shown = inMatch ? &s_game : &s_demo;
-		unsigned sky = s_app == APP_GARAGE ? 0x0B1020 : shown->map.sky;
+		unsigned sky = (s_app == APP_GARAGE || s_app == APP_TITLE || s_app == APP_PROFILE) ? 0x05070D : shown->map.sky;
 		C3D_RenderTargetClear(top, C3D_CLEAR_ALL, (sky << 8) | 0xFF, 0);
 		C3D_FrameDrawOn(top);
 		if (s_app == APP_GARAGE) scene_draw_garage(&s_save.style[s_save.previewTeam], s_save.previewTeam, s_time);
+		else if (s_app == APP_TITLE || s_app == APP_PROFILE) scene_draw_showroom(&s_save.style[s_save.playerTeam], s_save.playerTeam, s_time);
 		else if (inMatch) scene_draw_game(&s_game, &s_cam);
 		else scene_draw_game(&s_demo, &s_demoCam);
 
@@ -585,17 +779,25 @@ int main(int argc, char** argv) {
 		if (s_app == APP_MATCH || s_app == APP_PAUSE) drawTopHud(&s_game);
 		else if (s_app == APP_RESULT) {
 			drawTopHud(&s_game);
-			textShadow(200, 80, 1.8f, s_resultWin ? RGBA(255, 210, 63, 255) : RGBA(220, 220, 230, 255), C2D_AlignCenter, s_resultWin ? "SIEG!" : "NIEDERLAGE");
+			textShadow(200, 70, 1.8f, s_resultWin ? RGBA(255, 210, 63, 255) : RGBA(220, 220, 230, 255), C2D_AlignCenter, s_resultWin ? "SIEG!" : "NIEDERLAGE");
+			drawPlayerCard(95, 160, 210, 50, s_game.cars[0].team);
 		} else if (s_app == APP_GARAGE) {
 			const CarStyle* st = &s_save.style[s_save.previewTeam];
 			textShadow(200, 10, 0.9f, RGBA(255, 255, 255, 255), C2D_AlignCenter, bodyNames[st->body]);
 			text(200, 42, 0.5f, s_save.previewTeam ? hexc(0xFFA24A, 255) : hexc(0x5AA0FF, 255), C2D_AlignCenter, "%s  -  Kombi Team %s", bodyDesc[st->body], s_save.previewTeam ? "Orange" : "Blau");
+		} else if (s_app == APP_TITLE) {
+			textShadow(14, 8, 1.15f, RGBA(255, 255, 255, 255), 0, "NITROKICK");
+			text(16, 44, 0.45f, RGBA(41, 230, 255, 255), 0, "3D Autofussball");
+			drawPlayerCard(10, 180, 210, 50, s_save.playerTeam);
+		} else if (s_app == APP_PROFILE) {
+			textShadow(14, 8, 0.8f, RGBA(255, 255, 255, 255), 0, "Dein Profil");
+			drawPlayerCard(10, 70, 260, 64, s_save.playerTeam);
+			drawAvatar(60, 185, 34, s_save.avatar, s_save.avatarColor);
 		} else {
 			float wob = sinf(s_time * 2) * 3;
 			rect(0, 0, 400, 62, RGBA(5, 8, 20, 120));
 			textShadow(200, 6 + wob, 1.5f, RGBA(255, 255, 255, 255), C2D_AlignCenter, "NITROKICK");
 			text(200, 46 + wob, 0.48f, RGBA(41, 230, 255, 255), C2D_AlignCenter, "3D Autofussball  -  Arena: %s", g_maps[s_save.map].name);
-			if (s_app == APP_TITLE) text(200, 220, 0.42f, RGBA(255, 255, 255, 200), C2D_AlignCenter, "v1.0  -  Druecke A oder tippe auf den Touchscreen");
 		}
 
 		// Unterer Bildschirm
@@ -609,6 +811,7 @@ int main(int argc, char** argv) {
 		case APP_MATCH: drawMatchBottom(&s_game); break;
 		case APP_PAUSE: doPause(kDown); break;
 		case APP_RESULT: doResult(kDown); break;
+		case APP_PROFILE: doProfile(kDown); break;
 		}
 		C3D_FrameEnd(0);
 	}

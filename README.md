@@ -17,6 +17,7 @@
 - **Garage:** 4 Karosserien, 6 Lackfarben pro Team, 12 Akzentfarben, 4 Felgen, 5 Aufsätze, 8 Boost-Farben
 - Spielzeit 2, 3 oder 5 Minuten, Verlängerung mit Golden Goal
 - Tore seitlich in der Wand über abgerundeten Rampen, Boost lädt sich am Boden auf, Flip-Resets
+- **Profil:** Spielername (3DS-Tastatur), Profilbild (8 Symbole, 12 Farben), Profilbanner (6 Muster, 8 Farbkombis); Hauptmenü zeigt dein Auto im Showroom
 - Statistik (Siege, Niederlagen, Tore), Soundeffekte, Minikarte auf dem Touchscreen
 - Speicherstand: `sdmc:/3ds/NitroKick/save.bin`
 

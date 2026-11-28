@@ -16,6 +16,7 @@ static CarModel s_cars[NUM_BODIES];
 static Mesh s_wheels[NUM_WHEELS];
 static Mesh s_toppers[NUM_TOPPERS];
 static Mesh s_ball, s_shadow, s_cube, s_flame, s_padBase, s_padOrb, s_turntable, s_garageBg;
+static Mesh s_showBg, s_showLights; // Showroom im Hauptmenue
 static Mesh s_arenaLit, s_arenaUnlit, s_arenaGlass;
 static int s_map = -1;
 static V3 s_lightDir;
@@ -498,6 +499,28 @@ void scene_init(void) {
 	for (int i = 1; i < NUM_TOPPERS; i++) gfx_upload(&s_toppers[i]);
 	gfx_upload(&s_ball); gfx_upload(&s_shadow); gfx_upload(&s_cube); gfx_upload(&s_flame);
 	gfx_upload(&s_padBase); gfx_upload(&s_padOrb); gfx_upload(&s_turntable); gfx_upload(&s_garageBg);
+	// Showroom: runde Rueckwand mit Lichtstreifen, Boden mit Leuchtringen
+	mesh_init(&s_showBg); mesh_init(&s_showLights);
+	mesh_quad(&s_showBg, v3(-40, -0.62f, 20), v3(40, -0.62f, 20), v3(40, -0.62f, -20), v3(-40, -0.62f, -20), 0x10131E);
+	const float RW = 9.0f;
+	for (int i = 0; i < 28; i++) {
+		float a0 = PI * (1.05f + 0.9f * i / 28), a1 = PI * (1.05f + 0.9f * (i + 1) / 28);
+		V3 p0 = v3(cosf(a0) * RW, -0.62f, sinf(a0) * RW), p1 = v3(cosf(a1) * RW, -0.62f, sinf(a1) * RW);
+		V3 p2 = v3(p1.x, 9, p1.z), p3 = v3(p0.x, 9, p0.z);
+		mesh_quad_grad(&s_showBg, p0, p1, p2, p3, 0x1A2036, 0x070910);
+		if (i % 3 == 1) {
+			float am = 0.5f * (a0 + a1), r = RW - 0.05f;
+			mesh_beam(&s_showLights, v3(cosf(am) * r, -0.5f, sinf(am) * r), v3(cosf(am) * r, 7.5f, sinf(am) * r), 0.06f, WHITE);
+		}
+	}
+	mesh_ring_y(&s_showLights, v3(0, -0.6f, 0), 3.0f, 3.12f, 40, WHITE);
+	mesh_ring_y(&s_showLights, v3(0, -0.6f, 0), 4.2f, 4.27f, 40, WHITE);
+	mesh_ring_y(&s_showLights, v3(0, -0.6f, 0), 5.6f, 5.65f, 48, WHITE);
+	for (int i = 0; i < 12; i++) {
+		float a = i * PI / 6;
+		mesh_beam(&s_showLights, v3(cosf(a) * 3.2f, -0.6f, sinf(a) * 3.2f), v3(cosf(a) * 5.5f, -0.6f, sinf(a) * 5.5f), 0.02f, WHITE);
+	}
+	gfx_upload(&s_showBg); gfx_upload(&s_showLights);
 	s_lightDir = v3norm(v3(0.35f, 1.0f, 0.55f)); // Richtung ZUM Licht
 }
 
@@ -661,6 +684,27 @@ void scene_draw_garage(const CarStyle* st, int team, float t) {
 	M4 lift = m4translate(0, -0.47f + CAR_HH, 0);
 	M4 m = m4mul(&rt, &lift);
 	drawCarModel(st, team, &m, t * 2, 0.6f + 0.4f * sinf(t * 3), t);
+	gfx_blend(1);
+	M4 sm = m4translate(0, -0.455f, 0), ss = m4scale(1.6f, 1, 0.9f);
+	sm = m4mul(&rt, &sm); sm = m4mul(&sm, &ss);
+	gfx_draw(&s_shadow, &sm, 0x000000, 0.5f, 0);
+	gfx_blend(0);
+}
+
+void scene_draw_showroom(const CarStyle* st, int team, float t) {
+	// Auto etwas rechts der Mitte, links ist Platz fuer Logo und Spielerkarte
+	V3 eye = v3(-1.6f, 1.4f, 6.2f), tgt = v3(-1.3f, 0.1f, 0);
+	M4 view = m4lookAt(eye, tgt, v3(0, 1, 0));
+	gfx_begin3d(&view, 42, v3norm(v3(0.4f, 1.0f, 0.9f)));
+	unsigned tc = team ? 0xFF8A1E : 0x2F7BFF;
+	gfx_draw(&s_showBg, NULL, WHITE, 1, 0);
+	float pulse = 0.75f + 0.25f * sinf(t * 2.0f);
+	gfx_draw(&s_showLights, NULL, col_mul(tc, pulse), 1, 0);
+	M4 rt = m4rotY(0.5f + t * 0.45f);
+	gfx_draw(&s_turntable, &rt, WHITE, 1, 1);
+	M4 lift = m4translate(0, -0.47f + CAR_HH, 0);
+	M4 m = m4mul(&rt, &lift);
+	drawCarModel(st, team, &m, t * 1.5f, 0, t);
 	gfx_blend(1);
 	M4 sm = m4translate(0, -0.455f, 0), ss = m4scale(1.6f, 1, 0.9f);
 	sm = m4mul(&rt, &sm); sm = m4mul(&sm, &ss);
