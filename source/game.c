@@ -217,8 +217,9 @@ static void ballWorld(Game* g, Ball* b) {
 			float vn = v2dot(b->vel, n);
 			if (vn < 0) {
 				V2 vt = v2mad(b->vel, n, -vn);
-				float e = vn < -3 ? 0.62f : 0.0f;
-				b->vel = v2add(v2scale(vt, vn < -3 ? 0.96f : 1.0f), v2scale(n, -vn * e));
+				float e = vn < -2 ? 0.6f : 0.0f;          // kleine Huepfer ausrollen lassen
+				float fr = vn < -2 ? 0.97f : 0.995f;     // Reibung beim Aufprall
+				b->vel = v2add(v2scale(vt, fr), v2scale(n, -vn * e));
 				if (vn < -6) { g->events |= EV_WALL; g->eventPos = b->pos; }
 			}
 		}
@@ -307,6 +308,26 @@ static void carGroundCheck(Game* g, Car* c, float dt) {
 				float sp = v2len(c->vel);
 				c->vel = v2scale(vt, sp / tSpeed);
 			}
+			return;
+		}
+	}
+	// Immer auf den Raedern landen: beruehrt das Auto in falscher Lage Boden oder Wand,
+	// dreht es sich sofort mit den Raedern zur Flaeche
+	if (c->touching && !c->grounded && c->dodgeTimer <= 0 && c->touchN.y > -0.5f) {
+		V2 n = c->touchN;
+		if (v2dot(u, n) < 0.97f) {
+			V2 t = v2(n.y, -n.x);
+			float ft = v2dot(f, t);
+			V2 fdir = ft >= 0 ? t : v2scale(t, -1);
+			if (fabsf(ft) < 0.25f && v2len(c->vel) > 1) fdir = v2dot(c->vel, t) >= 0 ? t : v2scale(t, -1);
+			int nf = v2dot(v2perp(fdir), n) >= 0 ? 1 : -1;
+			if (nf != c->face) c->rollAnim = 1;
+			c->face = nf;
+			c->ang = atan2f(fdir.y, fdir.x);
+			c->angVel = 0;
+			c->grounded = 1; c->groundN = n; c->jumps = 0; c->flipReset = 0;
+			float vn = v2dot(c->vel, n);
+			if (vn < 0) c->vel = v2mad(c->vel, n, -vn);
 			return;
 		}
 	}
@@ -475,6 +496,16 @@ static void carControl(Game* g, Car* c, float dt) {
 				float err = wrapAngle(target - c->ang);
 				float desired = clampf(err * 14.0f, -10.0f, 10.0f);
 				c->angVel += (desired - c->angVel) * clampf(dt * 18, 0, 1);
+			} else if (c->vel.y < 0 && c->pos.y < 4.5f && fabsf(c->pos.x) < g->map.W - ARENA_RB) {
+				// Landehilfe: kurz ueber dem Boden waagerecht ausrichten (Raeder nach unten)
+				V2 fw = car_forward(c);
+				float fs = fabsf(fw.x) > 0.2f ? signf(fw.x) : signf(c->vel.x);
+				int wantFace = fs > 0 ? 1 : -1;
+				if (wantFace != c->face) { c->face = wantFace; c->rollAnim = 1; }
+				float target = fs > 0 ? 0 : PI;
+				float err = wrapAngle(target - c->ang);
+				float desired = clampf(err * 10.0f, -9.0f, 9.0f);
+				c->angVel += (desired - c->angVel) * clampf(dt * 15, 0, 1);
 			} else {
 				c->angVel *= 1 - clampf(dt * 8, 0, 1); // ohne Eingabe Lage halten
 			}
@@ -518,11 +549,15 @@ static void carBall(Game* g, int ci) {
 	if (ly < -CAR_HH * 0.5f && fabsf(lx) < CAR_HL) { c->contactZone = 1; c->contactTimer = 0.15f; }
 	else if (lx < -CAR_HL * 0.75f) { c->contactZone = 2; c->contactTimer = 0.15f; }
 	else if (lx > CAR_HL * 0.75f) { c->contactZone = 3; c->contactTimer = 0.15f; }
-	V2 vr = v2sub(b->vel, c->vel);
+	// Geschwindigkeit des Kontaktpunkts inkl. Drehung des Autos (bessere Flicks)
+	V2 rq = v2sub(q, c->pos);
+	V2 vp = v2mad(c->vel, v2perp(rq), clampf(c->angVel, -12, 12) * 0.5f);
+	V2 vr = v2sub(b->vel, vp);
 	float vn = v2dot(vr, n);
 	if (vn < 0) {
-		b->vel = v2mad(b->vel, n, -vn * 1.5f);
-		float carN = fmaxf(0, v2dot(c->vel, n));
+		float e = vn > -6 ? 0.25f : 0.55f;   // sanfte Beruehrung = Ball bleibt am Auto (Dribbeln)
+		b->vel = v2mad(b->vel, n, -vn * (1 + e));
+		float carN = fmaxf(0, v2dot(vp, n));
 		// Kritischer Schuss: Flip trifft ganz am Anfang mit der Front
 		int crit = c->dodgeTimer > 0.40f && lx > CAR_HL * 0.5f;
 		float extra = 1.5f + carN * 0.3f + (c->dodgeTimer > 0 ? 10.0f : 0.0f);
