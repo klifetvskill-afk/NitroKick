@@ -1,0 +1,281 @@
+/*
+ * boss_rotten.c - Boss 4: THE ROTTEN KING, "Monarch of the Compost Heap".
+ * Arena: an overgrown, rotting royal garden.
+ *  Phase 1 - lounging on his mossy throne: poison spore burps (lingering,
+ *            shootable), root strikes that erupt under the player, seed spit.
+ *  Phase 2 - a giant flytrap lunges across the ground; rotten fruit lobs
+ *            that split into seeds.
+ *  Phase 3 - the king becomes a towering vine-pumpkin: vine sweeps at two
+ *            heights and fruit rain from the canopy.
+ *  Death   - he wilts into a compost heap and his crown rolls away.
+ */
+#include "boss.h"
+#include "player.h"
+#include "projectile.h"
+#include "particles.h"
+#include "audio.h"
+
+enum { ST_IDLE, ST_SPORES, ST_ROOTS, ST_SEEDS, ST_TRAP, ST_FRUIT, ST_VINES, ST_RAIN };
+#define P_TRAPX  p[0]
+#define P_TRAPO  p[1]   /* jaw opening */
+#define P_RISE   p[2]   /* phase 3 growth 0..1 */
+#define P_VINEX  p[3]
+#define P_VINEY  p[4]
+#define P_MOUTH  p[5]
+#define P_CROWNX p[6]
+#define P_WILT   p[7]
+#define P_ROOTX  p[8]
+#define P_ROOTH  p[9]
+
+static void init(void) {
+	B.x = 320; B.y = FLOOR_Y;
+	B.P_TRAPX = -80; B.P_VINEX = 999; B.P_ROOTH = 0;
+	boss_set(ST_IDLE); B.timer = -30;
+}
+
+static float head_x(void) { return B.x; }
+static float head_y(void) { return lerpf(FLOOR_Y - 78, FLOOR_Y - 150, B.P_RISE) + sinf(B.t * 0.04f) * 2; }
+
+static void update(void) {
+	B.P_MOUTH *= 0.9f;
+	if (B.intro) return;
+	if (B.dying) {
+		B.P_WILT = approachf(B.P_WILT, 1, 0.012f);
+		B.P_CROWNX = approachf(B.P_CROWNX, 140, 1.5f);
+		if ((B.deathT & 3) == 0) part_spawn(PT_LEAF, B.x + frange(-50, 50), head_y() - 20, 0, 0.5f, 90, 4, irand(2) ? C_OLIVE : C_BROWN);
+		return;
+	}
+	if (B.transition) {
+		if (B.phase == 3) B.P_RISE = approachf(B.P_RISE, 1, 0.014f);
+		B.P_TRAPX = approachf(B.P_TRAPX, -80, 6);
+		return;
+	}
+	B.timer++;
+	float hx = head_x(), hy = head_y();
+	boss_hurt(hx, hy, 30);
+	if (B.phase < 3) boss_hurt(hx, hy + 50, 26);
+	hz_rect(hx - 34, hy + 10, 68, FLOOR_Y - hy - 10);
+
+	/* root eruption */
+	if (B.P_ROOTH > 0) {
+		B.P_ROOTH -= 1;
+		float h = clampf(B.P_ROOTH, 0, 20) / 20.0f * 70;
+		if (h > 8) hz_rect(B.P_ROOTX - 9, FLOOR_Y - h, 18, h);
+	}
+	/* flytrap lunge */
+	if (B.P_TRAPX > -79) {
+		B.P_TRAPO = 0.5f + 0.5f * sinf(B.t * 0.4f);
+		hz_circle(B.P_TRAPX + 10, FLOOR_Y - 22, 22);
+	}
+	/* vines */
+	if (B.P_VINEX < 600) hz_rect(B.P_VINEX - 400, B.P_VINEY - 7, 400, 14);
+
+	switch (B.state) {
+	case ST_IDLE:
+		if (B.timer >= boss_cd(B.phase == 1 ? 55 : 45)) {
+			int a = boss_pick(3);
+			if (B.phase == 1) boss_set(a == 1 ? ST_SPORES : a == 2 ? ST_ROOTS : ST_SEEDS);
+			else if (B.phase == 2) boss_set(a == 1 ? ST_TRAP : a == 2 ? ST_FRUIT : ST_ROOTS);
+			else boss_set(a == 1 ? ST_VINES : a == 2 ? ST_RAIN : ST_SPORES);
+		}
+		break;
+	case ST_SPORES:
+		B.P_MOUTH = 1;
+		if (B.timer == 30 || B.timer == 50 || (boss_expert() && B.timer == 70)) {
+			Bullet* b = bullet_aimed(BK_SPORE, hx - 26, hy + 8, 1.1f * boss_spd(), BF_SHOOTABLE | ((B.timer == 50) ? BF_PARRY : 0));
+			if (b) { b->r = 6; b->p[0] = 14; b->hp = 8; b->life = 320; }
+			audio_sfx(SFX_ROAR, 0.35f);
+		}
+		if (B.timer > 90) boss_set(ST_IDLE);
+		break;
+	case ST_ROOTS: {
+		int n = (int)diff_mul(2, 3, 4);
+		int step = boss_cd(40);
+		if (B.timer % step == 1 && B.count < n) {
+			B.P_ROOTX = player_cx();
+			boss_warn(B.P_ROOTX - 10, FLOOR_Y - 10, 20, 10, step - 12);
+			part_burst(PT_DUST, B.P_ROOTX, FLOOR_Y, 4, 1, 3, C_BROWN);
+			B.count++;
+		}
+		if (B.timer % step == step - 12) { B.P_ROOTH = 40; audio_sfx(SFX_EXPLODE, 0.5f); part_burst(PT_DEBRIS, B.P_ROOTX, FLOOR_Y, 6, 3, 4, C_BROWN); cam_shake(2); }
+		if (B.timer > n * step + 30) boss_set(ST_IDLE);
+	} break;
+	case ST_SEEDS:
+		B.P_MOUTH = 1;
+		if (B.timer == 30 || B.timer == 60) {
+			int n = (int)diff_mul(3, 5, 6);
+			float base = atan2f(player_cy() - hy, player_cx() - hx);
+			for (int k = 0; k < n; k++) {
+				float a = base + (k - (n - 1) * 0.5f) * 0.18f;
+				Bullet* b = bullet_spawn(BK_SEED, hx - 20, hy + 8, cosf(a) * 3.2f * boss_spd(), sinf(a) * 3.2f * boss_spd(), (k == n / 2 && B.timer == 60) ? BF_PARRY : 0);
+				if (b) b->r = 4;
+			}
+			audio_sfx(SFX_SPREAD, 0.6f);
+		}
+		if (B.timer > 90) boss_set(ST_IDLE);
+		break;
+	case ST_TRAP: {
+		int tele = boss_cd(50);
+		if (B.timer == 1) { boss_warn(0, FLOOR_Y - 44, TOP_W - 60, 44, tele); audio_sfx(SFX_ROAR, 0.6f); }
+		if (B.timer < tele && (B.timer & 3) == 0) part_spawn(PT_LEAF, frange(0, 20), FLOOR_Y - frange(0, 30), 1, -1, 30, 4, C_GREEN);
+		if (B.timer == tele) { B.P_TRAPX = -60; audio_sfx(SFX_WHOOSH, 0.8f); }
+		if (B.timer > tele) {
+			float sp = 4.0f * boss_spd();
+			if (B.timer < tele + 70) B.P_TRAPX += sp;
+			else B.P_TRAPX -= sp * 1.4f;
+			if (B.P_TRAPX > TOP_W - 120) B.P_TRAPX = TOP_W - 120;
+		}
+		if (B.timer > tele + 130) { B.P_TRAPX = -80; boss_set(ST_IDLE); }
+	} break;
+	case ST_FRUIT:
+		if (B.timer >= 20 && B.timer % boss_cd(28) == 0 && B.count < 3) {
+			float tx = player_cx() + frange(-40, 40), t = 50, sx = hx - 20, sy = hy - 10;
+			Bullet* b = bullet_spawn(BK_FRUIT, sx, sy, (tx - sx) / t, (FLOOR_Y - 10 - sy - 0.5f * 0.18f * t * t) / t, BF_GRAVITY | BF_SHOOTABLE | BF_NOCULL | (B.count == 2 ? BF_PARRY : 0));
+			if (b) { b->r = 8; b->hp = 6; b->vrot = 0.1f; }
+			B.count++; audio_sfx(SFX_WHOOSH, 0.4f);
+		}
+		if (B.timer > 120) boss_set(ST_IDLE);
+		break;
+	case ST_VINES: {
+		/* a vine sweeps from right to left at high or low height */
+		int tele = boss_cd(40);
+		if (B.timer == 1) { B.ip[0] = irand(2); B.P_VINEY = B.ip[0] ? FLOOR_Y - 32 : FLOOR_Y - 8; boss_warn(0, B.P_VINEY - 8, TOP_W, 16, tele); }
+		if (B.timer == tele) { B.P_VINEX = TOP_W + 400; audio_sfx(SFX_WHOOSH, 0.8f); }
+		if (B.timer > tele) B.P_VINEX -= 6.0f * boss_spd();
+		if (B.P_VINEX < 0 && B.timer > tele) { B.P_VINEX = 999; if (B.count++ < (boss_expert() ? 2 : 1)) B.timer = 0; else boss_set(ST_IDLE); }
+	} break;
+	case ST_RAIN:
+		if (B.timer % boss_cd(16) == 0 && B.timer < 140) {
+			float x = (B.count % 3 == 0) ? player_cx() : frange(10, 280);
+			boss_warn(x - 8, 0, 16, 16, 24);
+			Bullet* b = bullet_spawn(BK_FRUIT, x, -20, 0, 0.5f, BF_GRAVITY | BF_NOCULL | ((B.count % 6 == 5) ? BF_PARRY : 0));
+			if (b) { b->r = 7; b->vrot = 0.1f; }
+			B.count++;
+		}
+		if (B.timer > 160) boss_set(ST_IDLE);
+		break;
+	}
+}
+
+static void draw_crown(float x, float y, float rot) {
+	ink_push(); ink_translate(x, y); ink_rotate(rot);
+	float c[10] = { -14, 0, -16, -14, -6, -6, 0, -16, 6, -6 };
+	ink_poly(c, 5, C_MUSTARD, 1.5f);
+	ink_tri(0, -16, 6, -6, 16, -14, C_MUSTARD, 1.5f);
+	ink_tri(16, -14, 14, 0, 6, -6, C_MUSTARD, 0);
+	ink_rect(-14, -4, 28, 5, C_MUSTARD, 1.3f);
+	ink_dot(0, -2, 2, C_RED);
+	ink_pop();
+}
+
+static void draw(void) {
+	float hx = head_x(), hy = head_y();
+	float wilt = B.P_WILT;
+	uint32_t skin = col_mix(col_mix(HEXC(0xc9862f), HEXC(0x6b5a2a), wilt), C_WHITE, boss_flash_mix());
+	/* flytrap */
+	if (B.P_TRAPX > -79) {
+		float tx = B.P_TRAPX, o = B.P_TRAPO;
+		ink_hose(-20, FLOOR_Y, tx - 30, FLOOR_Y - 40, tx - 8, FLOOR_Y - 22, 6, C_GREEN, 1.5f);
+		ink_push(); ink_translate(tx + 6, FLOOR_Y - 22);
+		ink_push(); ink_rotate(-o * 0.6f); ink_ellipse(10, -5, 18, 9, C_GREEN, 1.6f); ink_ellipse(10, -1, 15, 4, C_RED, 0);
+		for (int k = 0; k < 5; k++) ink_tri(k * 6, 2, k * 6 + 3, 7, k * 6 + 6, 2, C_CREAM, 0.8f);
+		ink_pop();
+		ink_push(); ink_rotate(o * 0.6f); ink_ellipse(10, 5, 18, 9, C_GREEN, 1.6f); ink_ellipse(10, 1, 15, 4, C_RED, 0);
+		for (int k = 0; k < 5; k++) ink_tri(k * 6, -2, k * 6 + 3, -7, k * 6 + 6, -2, C_CREAM, 0.8f);
+		ink_pop();
+		ink_pop();
+	}
+	/* root spike */
+	if (B.P_ROOTH > 0) {
+		float h = clampf(B.P_ROOTH, 0, 20) / 20.0f * 70;
+		ink_tri(B.P_ROOTX - 10, FLOOR_Y, B.P_ROOTX, FLOOR_Y - h, B.P_ROOTX + 10, FLOOR_Y, C_BROWN, 1.5f);
+		ink_tri(B.P_ROOTX - 14, FLOOR_Y, B.P_ROOTX - 8, FLOOR_Y - h * 0.5f, B.P_ROOTX - 2, FLOOR_Y, C_BROWN, 1.2f);
+	}
+	/* vine */
+	if (B.P_VINEX < 600) {
+		float vx = B.P_VINEX, vy = B.P_VINEY;
+		for (int k = 0; k < 8; k++) { float x0 = vx - k * 50, x1 = x0 - 50; if (x1 > TOP_W + 20 || x0 < -20) continue;
+			ink_hose(x0, vy + sinf(k + B.t * 0.2f) * 3, (x0 + x1) * 0.5f, vy + sinf(k * 2.0f) * 6, x1, vy, 9, C_GREEN, 1.4f);
+			ink_tri(x0 - 20, vy - 4, x0 - 26, vy - 14, x0 - 14, vy - 6, C_OLIVE, 1); }
+		ink_circle(vx, vy, 9, C_GREEN, 1.6f);
+	}
+	/* throne / vine body */
+	if (B.P_RISE > 0.05f) {
+		float k = B.P_RISE;
+		for (int s = 0; s < 3; s++) ink_hose(hx - 20 + s * 20, FLOOR_Y, hx - 40 + s * 30 + sinf(B.t * 0.05f + s) * 8, (FLOOR_Y + hy) * 0.5f, hx - 10 + s * 10, hy + 20, 12 * k + 4, C_GREEN, 1.6f);
+	}
+	float th = 1 - B.P_RISE;
+	if (th > 0.05f) {
+		ink_rect(B.x - 44, FLOOR_Y - 110 * th, 20, 110 * th, HEXC(0x4f6b2e), 2);
+		ink_rect(B.x - 40, FLOOR_Y - 46, 88, 46, HEXC(0x4f6b2e), 2);
+		for (int k = 0; k < 6; k++) ink_circle(B.x - 34 + k * 15, FLOOR_Y - 46, 7, C_OLIVE, 1.2f);
+	}
+	/* robe / belly */
+	if (B.P_RISE < 0.95f) {
+		ink_ellipse(hx + 4, FLOOR_Y - 40, 38 * th, 26, col_mix(C_PURPLE, HEXC(0x4a3a3a), wilt), 2);
+		ink_ellipse(hx + 4, FLOOR_Y - 36, 26 * th, 16, col_alpha(C_CREAM, 0.25f), 0);
+		/* lazy arm holding a goblet */
+		ink_hose(hx - 24, FLOOR_Y - 50, hx - 46, FLOOR_Y - 40, hx - 40, FLOOR_Y - 26, 6, skin, 1.4f);
+		ink_glove(hx - 40, FLOOR_Y - 26, 6, 2);
+		ink_rect(hx - 46, FLOOR_Y - 42, 10, 12, C_MUSTARD, 1.2f);
+	}
+	/* head: rotten pumpkin */
+	ink_push(); ink_translate(hx, hy); ink_scale(1 + B.P_RISE * 0.35f, (1 + B.P_RISE * 0.35f) * (1 - wilt * 0.45f));
+	ink_ellipse(-14, 0, 16, 22, skin, 1.8f);
+	ink_ellipse(14, 0, 16, 22, skin, 1.8f);
+	ink_ellipse(0, 0, 18, 24, col_mix(skin, C_ORANGE, 0.2f), 1.8f);
+	ink_dot(10, 10, 4, col_alpha(HEXC(0x5a4a1a), 0.8f)); ink_dot(-16, -8, 3, col_alpha(HEXC(0x5a4a1a), 0.8f));
+	float lx = clampf((player_cx() - hx) / 150, -1, 1);
+	float lid = 0.45f + wilt * 0.5f;
+	ink_eye(-8, -4, 5, 6, lx, 0.2f, lid);
+	ink_eye(8, -4, 5, 6, lx, 0.2f, lid);
+	ink_ellipse(0, 12, 10, 3 + B.P_MOUTH * 6, C_INK, 0);
+	if (B.P_MOUTH < 0.4f) ink_line(-10, 12, 10, 12, 1.5f, C_INK);
+	ink_tri(-6, 11, -3, 16, 0, 11, C_CREAM, 0.6f);
+	/* drool */
+	ink_ellipse(6, 18 + sinf(B.t * 0.05f) * 2, 2, 4, col_alpha(HEXC(0x9bb04a), 0.8f), 0);
+	ink_limb(0, -24, 4, -32, 4, 3, C_GREEN, 1);
+	ink_pop();
+	if (!B.dying || B.deathT < 20) draw_crown(hx + 2, hy - 22 * (1 + B.P_RISE * 0.35f), -0.25f);
+	else { float cx = hx - B.P_CROWNX; draw_crown(cx, FLOOR_Y - 8, -B.P_CROWNX * 0.08f); }
+	/* buzzing flies */
+	for (int k = 0; k < 3; k++) { float a = B.t * 0.15f + k * 2.1f; ink_dot(hx + cosf(a) * 30, hy - 30 + sinf(a * 1.7f) * 8, 1.5f, C_INK); }
+}
+
+static void draw_bg(void) {
+	gfx_set_depth(3);
+	gfx_rect_grad(0, 0, TOP_W, TOP_H, HEXC(0x8a9a5a), HEXC(0x4d5a33));
+	ink_circle(70, 50, 24, col_alpha(HEXC(0xe8e0a0), 0.7f), 0);
+	gfx_set_depth(2);
+	/* overgrown garden arches & hedges */
+	for (int k = 0; k < 5; k++) {
+		float x = k * 95 + 10;
+		ink_ellipse(x, 150, 50, 40, HEXC(0x3e5a2a), 2);
+		ink_ellipse(x + 20, 130, 30, 26, HEXC(0x4a6a32), 1.5f);
+	}
+	gfx_set_depth(1);
+	for (int k = 0; k < 4; k++) {
+		float x = 40 + k * 110;
+		ink_rect(x, 120, 10, 86, HEXC(0x9a9078), 1.5f);
+		ink_hose(x + 5, 120, x + 30, 90, x + 55, 120, 6, HEXC(0x9a9078), 1.5f);
+		ink_hose(x, 130, x + 10, 150, x - 4, 170, 2.5f, C_GREEN, 0.8f);
+	}
+	/* mushrooms and leaves on the ground */
+	arena_floor(HEXC(0x6b5a2a), HEXC(0x4a3a1e), 2);
+	for (int k = 0; k < 6; k++) { float x = 20 + k * 64; ink_rect(x - 1.5f, FLOOR_Y - 8, 3, 8, C_CREAM, 1); ink_ellipse(x, FLOOR_Y - 9, 6, 4, k % 2 ? C_RED : C_MUSTARD, 1); }
+}
+
+static void portrait(float x, float y, float s) {
+	ink_push(); ink_translate(x, y); ink_scale(s, s);
+	ink_ellipse(-14, 0, 16, 22, HEXC(0xc9862f), 1.8f); ink_ellipse(14, 0, 16, 22, HEXC(0xc9862f), 1.8f);
+	ink_ellipse(0, 0, 18, 24, HEXC(0xd08a35), 1.8f);
+	ink_eye(-8, -4, 5, 6, 0, 0.2f, 0.45f); ink_eye(8, -4, 5, 6, 0, 0.2f, 0.45f);
+	ink_line(-10, 12, 10, 12, 1.5f, C_INK);
+	ink_pop();
+	draw_crown(x + 2 * s, y - 22 * s, -0.25f);
+}
+
+const BossDef BOSS_ROTTEN = {
+	"The Rotten King", "Monarch of the Compost Heap", "\"Bow before your... *yawn*... king.\"", "The Overgrown Garden",
+	1850, 110, SONG_BOSS4, 0, init, update, draw, draw_bg, NULL, portrait
+};
