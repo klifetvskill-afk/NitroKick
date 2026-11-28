@@ -38,6 +38,8 @@
 
 void ink_frame_begin(uint32_t frame);
 void ink_set_boil(float px);     /* jitter strength in pixels (default 0.7) */
+void ink_set_shading(int on);   /* automatic cel shading of outlined shapes */
+void ink_iris(float cx, float cy, float r, int w, int h);
 
 /* transform stack */
 void ink_push(void);

@@ -115,6 +115,7 @@ void weapon_fire_super(void) {
 	cam_shake(6);
 	part_burst(PT_INK, P.body.x, P.body.y - 20, 24, 4, 2.5f, C_NAVY);
 	G.stats.supers++;
+	G.flash = 0.8f;
 	switch (g_save.super) {
 	case SUPER_INVIS: /* Invisible Ink: ~4.5 s of invincibility */
 		P.superInvis = 270;

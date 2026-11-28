@@ -9,6 +9,8 @@ static Mat s_stack[STACK_MAX];
 static int s_sp = 0;
 static uint32_t s_shape = 0, s_boilFrame = 0;
 static float s_boil = 0.7f;
+static int s_shading = 1;
+void ink_set_shading(int on) { s_shading = on; }
 
 void ink_frame_begin(uint32_t frame) { s_shape = 0; s_boilFrame = frame / 5; s_sp = 0; ink_reset(); s_boil = 0.7f; }
 void ink_set_boil(float px) { s_boil = px; }
@@ -43,6 +45,23 @@ static void fan(const float* sx, const float* sy, int n, uint32_t fill, float ou
 		}
 		uint32_t oc = col_alpha(C_INK, ((fill >> 24) & 255) / 255.0f);
 		for (int i = 1; i < n - 1; i++) gfx_tri(ox[0], oy[0], ox[i], oy[i], ox[i + 1], oy[i + 1], oc);
+	}
+	/* cel shading: a darker body, then the lit part slightly shrunk towards
+	 * the top-left light -> a crescent of shadow on the lower right edge */
+	int opaque = ((fill >> 24) & 255) == 255;
+	if (s_shading && opaque && outline > 0) {
+		float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
+		for (int i = 0; i < n; i++) { if (sx[i] < minx) minx = sx[i]; if (sx[i] > maxx) maxx = sx[i]; if (sy[i] < miny) miny = sy[i]; if (sy[i] > maxy) maxy = sy[i]; }
+		float size = (maxx - minx) + (maxy - miny);
+		if (size > 9) {
+			uint32_t shade = col_mix(fill, C_INK, 0.3f);
+			for (int i = 1; i < n - 1; i++) gfx_tri(sx[0], sy[0], sx[i], sy[i], sx[i + 1], sy[i + 1], shade);
+			float k = size > 40 ? 0.9f : 0.86f, ox = -(maxx - minx) * 0.06f, oy = -(maxy - miny) * 0.07f;
+			float lx[MAXV], ly[MAXV];
+			for (int i = 0; i < n; i++) { lx[i] = cx + (sx[i] - cx) * k + ox; ly[i] = cy + (sy[i] - cy) * k + oy; }
+			for (int i = 1; i < n - 1; i++) gfx_tri(lx[0], ly[0], lx[i], ly[i], lx[i + 1], ly[i + 1], fill);
+			return;
+		}
 	}
 	for (int i = 1; i < n - 1; i++) gfx_tri(sx[0], sy[0], sx[i], sy[i], sx[i + 1], sy[i + 1], fill);
 }
@@ -249,4 +268,18 @@ void ink_title_card(float x, float y, float w, float h) {
 void ink_text(float x, float y, float size, uint32_t c, int align, const char* s) {
 	gfx_text(x + 1.2f, y + 1.2f, size, col_alpha(C_INK, ((c >> 24) & 255) / 255.0f * 0.8f), align, s);
 	gfx_text(x, y, size, c, align, s);
+}
+
+/* old-cartoon iris: everything outside the circle is black */
+void ink_iris(float cx, float cy, float r, int w, int h) {
+	if (r > w + h) return;
+	int n = 40;
+	float R = (float)(w + h) * 1.5f;
+	for (int i = 0; i < n; i++) {
+		float a0 = TAU_F * i / n, a1 = TAU_F * (i + 1) / n;
+		float x0 = cx + cosf(a0) * r, y0 = cy + sinf(a0) * r, x1 = cx + cosf(a1) * r, y1 = cy + sinf(a1) * r;
+		float X0 = cx + cosf(a0) * R, Y0 = cy + sinf(a0) * R, X1 = cx + cosf(a1) * R, Y1 = cy + sinf(a1) * R;
+		gfx_tri(x0, y0, X0, Y0, X1, Y1, C_INK);
+		gfx_tri(x0, y0, X1, Y1, x1, y1, C_INK);
+	}
 }

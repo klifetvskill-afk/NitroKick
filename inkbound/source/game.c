@@ -40,6 +40,7 @@ void game_init(void) {
 
 void game_change_scene(Scene s) {
 	G.scene = s;
+	G.iris = 0;
 	G.sceneTimer = 0;
 	G.paused = 0;
 	switch (s) {
@@ -171,6 +172,8 @@ void game_update(void) {
 	G.sceneTimer++;
 	if (G.toastTimer > 0) G.toastTimer--;
 	G.shake *= 0.85f; if (G.shake < 0.2f) G.shake = 0;
+	G.flash *= 0.86f;
+	G.iris = approachf(G.iris, 1, 0.035f);
 	if (G.scene != SC_TITLE) g_save.playFrames++;
 	if (ui_options_active()) { ui_options_update(); return; }
 	switch (G.scene) {
@@ -253,7 +256,14 @@ void game_draw_top(float eye) {
 	}
 	gfx_set_depth(0);
 	ink_reset();
+	if (G.flash > 0.02f) gfx_rect(0, 0, TOP_W, TOP_H, col_alpha(C_WHITE, G.flash * 0.75f));
 	if (g_save.grain) ink_film_overlay(TOP_W, TOP_H, 1.0f, (uint32_t)G.frame);
+	if (G.iris < 1) {
+		float cx = 200, cy = 120;
+		if (G.scene == SC_BOSS || G.scene == SC_LEVEL) { cx = P.body.x - G.camX; cy = P.body.y - 16 - G.camY; }
+		float k = smoothf(G.iris);
+		ink_iris(cx, cy, k * k * 480, TOP_W, TOP_H);
+	}
 }
 
 void game_draw_bottom(void) {

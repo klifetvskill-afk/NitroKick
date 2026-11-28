@@ -59,7 +59,7 @@ int main(void) {
 	osSetSpeedupEnable(true); /* 804 MHz + L2 cache on New 3DS / New 2DS XL */
 	gfxInitDefault();
 	C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
-	C2D_Init(12000);
+	C2D_Init(20000); /* ~120k vertices: shaded vector art + stereo 3D */
 	C2D_Prepare();
 	C3D_RenderTarget* topL = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
 	C3D_RenderTarget* topR = C2D_CreateScreenTarget(GFX_TOP, GFX_RIGHT);

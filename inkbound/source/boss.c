@@ -132,9 +132,64 @@ void boss_update(void) {
 	G.stats.bossProgress = 1.0f - B.hp / B.maxHp;
 }
 
-void boss_draw(void) { g_bossDefs[B.id]->draw(); }
+void boss_draw(void) {
+	if (B.intro > 70) {
+		/* entrance: the boss pops onto the stage with a cartoon squash & stretch */
+		float t = (110 - B.intro) / 40.0f;
+		float s = t < 0.6f ? t / 0.6f * 1.15f : 1.15f - (t - 0.6f) / 0.4f * 0.15f;
+		float px = B.fx, py = FLOOR_Y;
+		ink_push(); ink_translate(px, py); ink_scale(s * (2 - s), s); ink_translate(-px, -py);
+		g_bossDefs[B.id]->draw();
+		ink_pop();
+		if (B.intro == 109) { part_burst(PT_SMOKE, B.fx, FLOOR_Y - 20, 14, 3, 9, C_CREAM); audio_sfx(SFX_BELL, 0.7f); }
+		return;
+	}
+	g_bossDefs[B.id]->draw();
+}
 void boss_draw_bg(void) { g_bossDefs[B.id]->drawBg(); }
-void boss_draw_fg(void) { if (g_bossDefs[B.id]->drawFg) g_bossDefs[B.id]->drawFg(); }
+/* foreground props in front of the action (dark silhouettes, like a stage) */
+static void fg_props(void) {
+	uint32_t sil = col_alpha(C_INK, 0.92f);
+	ink_set_shading(0);
+	switch (B.id) {
+	case 0: /* bucket, sponge and rising steam */
+		ink_rect(-6, 204, 40, 40, sil, 0); ink_ellipse(14, 204, 22, 6, sil, 0);
+		ink_hose(30, 210, 40, 190, 26, 182, 3, sil, 0);
+		ink_ellipse(380, 226, 26, 16, sil, 0);
+		for (int k = 0; k < 3; k++) { float y = fmodf(G.frame * 0.4f + k * 80, 240); ink_dot(20 + k * 6 + sinf(y * 0.05f) * 8, 240 - y, 14 + y * 0.05f, col_alpha(C_WHITE, 0.07f)); }
+		break;
+	case 1: /* theatre seats and audience heads */
+		for (int k = 0; k < 9; k++) { float x = k * 48 - 10, bob = sinf(G.frame * 0.04f + k * 1.3f) * 1.5f; ink_rect(x, 226, 40, 20, sil, 0); if (k % 2) { ink_circle(x + 20, 218 + bob, 9, sil, 0); ink_ellipse(x + 13, 210 + bob, 3, 5, sil, 0); } }
+		break;
+	case 2: /* big gears in the corners */
+		ink_gear(-10, 240, 40, 12, G.frame * 0.01f, sil);
+		ink_gear(412, 232, 30, 10, -G.frame * 0.014f, sil);
+		break;
+	case 3: /* ferns and leaves */
+		for (int s = 0; s < 2; s++) {
+			float bx = s ? 404 : -4;
+			for (int k = 0; k < 4; k++) { float a = (s ? PI_F + 0.4f : -0.4f) + (s ? -1 : 1) * k * 0.3f + sinf(G.frame * 0.03f + k) * 0.05f;
+				ink_push(); ink_translate(bx, 244); ink_rotate(a - PI_F * 0.5f * (s ? -1 : 1) * 0);
+				ink_ellipse(cosf(a) * 30, -38 + k * 6, 30, 9, sil, 0); ink_pop(); }
+		}
+		break;
+	case 4: /* circus balloons on strings and a ring post */
+		for (int k = 0; k < 3; k++) { float x = 16 + k * 14, y = 150 + sinf(G.frame * 0.04f + k) * 4 - k * 10; ink_line(x, y + 12, 30, 240, 1, sil); ink_ellipse(x, y, 9, 11, sil, 0); }
+		ink_rect(372, 150, 10, 90, sil, 0); ink_ellipse(377, 150, 12, 5, sil, 0);
+		break;
+	}
+	ink_set_shading(1);
+}
+
+void boss_draw_fg(void) {
+	if (g_bossDefs[B.id]->drawFg) g_bossDefs[B.id]->drawFg();
+	fg_props();
+	/* drifting dust motes in the stage light */
+	for (int k = 0; k < 10; k++) {
+		float x = fmodf(k * 61.0f + G.frame * (0.1f + k * 0.02f), 420) - 10, y = fmodf(k * 37.0f + sinf(G.frame * 0.01f + k) * 20 + 300, 200);
+		gfx_circle(x, y, 1 + (k % 2), col_alpha(C_CREAM, 0.35f));
+	}
+}
 
 /* common floor renderer: wooden planks / tiles / earth */
 void arena_floor(uint32_t top, uint32_t body, int style) {
