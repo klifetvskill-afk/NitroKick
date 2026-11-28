@@ -236,25 +236,34 @@ static void drawDialogTop(void) {
 static void drawMap(float x0, float y0, float w, float h) {
 	float s = fminf(w / g_lv.w, h / g_lv.h);
 	float ox = x0 + (w - g_lv.w * s) / 2, oy = y0 + (h - g_lv.h * s) / 2;
-	for (int z = 0; z < g_lv.h; z++)
-		for (int x = 0; x < g_lv.w; x++) {
-			int bit = z * LMAX + x;
-			if (!(g.sv.visited[g.sv.map][bit >> 3] & (1 << (bit & 7)))) continue;
-			Cell* c = lvl_cell(x, z);
-			u32 col;
-			switch (c->type) {
-			case C_WALL: case C_TREE: case C_ROCK: continue;
-			case C_PIT: col = RGBA(10, 8, 14, 255); break;
-			case C_WATER: col = RGBA(40, 70, 100, 255); break;
-			case C_LAVA: col = RGBA(180, 70, 20, 255); break;
-			case C_DOOR: col = RGBA(160, 110, 60, 255); break;
-			case C_BOSSDOOR: col = RGBA(170, 40, 40, 255); break;
-			case C_GATE: case C_SEALGATE: col = RGBA(120, 120, 140, 255); break;
-			case C_WARP: col = RGBA(120, 100, 220, 255); break;
-			default: { int l = 70 + c->lvl * 16; col = RGBA(l, l - 6, l + 10, 255); } break;
+	// Zeilenweise gleichfarbige Laeufe zusammenfassen (wenige Rechtecke = schnell)
+	for (int z = 0; z < g_lv.h; z++) {
+		u32 runCol = 0; int runX = -1;
+		for (int x = 0; x <= g_lv.w; x++) {
+			u32 col = 0;
+			if (x < g_lv.w) {
+				int bit = z * LMAX + x;
+				if (g.sv.visited[g.sv.map][bit >> 3] & (1 << (bit & 7))) {
+					Cell* c = lvl_cell(x, z);
+					switch (c->type) {
+					case C_WALL: case C_TREE: case C_ROCK: col = 0; break;
+					case C_PIT: col = RGBA(10, 8, 14, 255); break;
+					case C_WATER: col = RGBA(40, 70, 100, 255); break;
+					case C_LAVA: col = RGBA(180, 70, 20, 255); break;
+					case C_DOOR: col = RGBA(160, 110, 60, 255); break;
+					case C_BOSSDOOR: col = RGBA(170, 40, 40, 255); break;
+					case C_GATE: case C_SEALGATE: col = RGBA(120, 120, 140, 255); break;
+					case C_WARP: col = RGBA(120, 100, 220, 255); break;
+					default: { int l = 70 + c->lvl * 16; col = RGBA(l, l - 6, l + 10, 255); } break;
+					}
+				}
 			}
-			rect(ox + x * s, oy + z * s, s + 0.5f, s + 0.5f, col);
+			if (col != runCol || x == g_lv.w) {
+				if (runCol && runX >= 0) rect(ox + runX * s, oy + z * s, (x - runX) * s + 0.5f, s + 0.5f, runCol);
+				runCol = col; runX = x;
+			}
 		}
+	}
 	for (int i = 0; i < g.nob; i++) {
 		Obj* o = &g.ob[i];
 		if (!o->alive) continue;

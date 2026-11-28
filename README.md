@@ -4,7 +4,9 @@ Homebrew für den (New) Nintendo 3DS / 2DS, mit eigenen Modellen, eigener Physik
 
 ![Screenshots](meta/screenshots.png)
 
-> **Neu: [NeonDash](neondash/README.md)**, ein 3D-Endlos-Runner für den 3DS: drei Gleise, springen, rutschen, Münzen und Power-ups. Installation ebenfalls per QR-Code, siehe [neondash/README.md](neondash/README.md).
+> **Neu: [UMBRA: Schatten von Veyra](umbra/README.md)**, ein düsteres 3D-Action-Adventure für den New 3DS / New 2DS XL: Souls-artige Kämpfe, Dungeons mit Rätseln, Bosse, Steuerung mit C-Stick. Installation per QR-Code, siehe [umbra/README.md](umbra/README.md).
+>
+> **[NeonDash](neondash/README.md)**, ein 3D-Endlos-Runner für den 3DS: drei Gleise, springen, rutschen, Münzen und Power-ups. Installation ebenfalls per QR-Code, siehe [neondash/README.md](neondash/README.md).
 
 ## Features
 - **3D-Grafik** (citro3d) in Seitenansicht: Fahren, Springen, Flips, Boost, Fliegen, Fahren an Wänden und Decke

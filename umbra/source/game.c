@@ -317,16 +317,16 @@ static void giveItem(int ch) {
 	char buf[96];
 	g.itemGet = ch;
 	switch (ch) {
-	case 'k': g.sv.keys[g.sv.map]++; game_msg("Kleiner Schluessel"); break;
-	case 'K': g.sv.bigKey |= 1 << g.sv.map; game_msg("Grosser Schluessel! Er oeffnet die Tuer des Waechters."); break;
-	case 'b': g.sv.items |= 1 << IT_BOW; g.sv.arrows += 20; g.sv.curItem = IT_BOW; game_msg("Bogen der Daemmerung! Y: zielen und schiessen"); break;
-	case 'o': g.sv.items |= 1 << IT_BOMB; g.sv.bombs += 8; g.sv.curItem = IT_BOMB; game_msg("Bomben! Y: werfen. Rissige Waende brechen."); break;
+	case 'k': g.sv.keys[g.sv.map]++; game_msg("Kleiner Schlüssel"); break;
+	case 'K': g.sv.bigKey |= 1 << g.sv.map; game_msg("Großer Schlüssel! Er öffnet die Tür des Wächters."); break;
+	case 'b': g.sv.items |= 1 << IT_BOW; g.sv.arrows += 20; g.sv.curItem = IT_BOW; game_msg("Bogen der Dämmerung! Y: zielen und schiessen"); break;
+	case 'o': g.sv.items |= 1 << IT_BOMB; g.sv.bombs += 8; g.sv.curItem = IT_BOMB; game_msg("Bomben! Y: werfen. Rissige Wände brechen."); break;
 	case 'h': g.sv.items |= 1 << IT_HOOK; g.sv.curItem = IT_HOOK; game_msg("Enterhaken! Y: an goldene Pfosten ziehen"); break;
-	case 'f': g.sv.flasksMax++; g.sv.flasks++; g.sv.shards++; snprintf(buf, sizeof buf, "Traenenflasche! Jetzt %d Flaschen", g.sv.flasksMax); game_msg(buf); break;
+	case 'f': g.sv.flasksMax++; g.sv.flasks++; g.sv.shards++; snprintf(buf, sizeof buf, "Tränenflasche! Jetzt %d Flaschen", g.sv.flasksMax); game_msg(buf); break;
 	case 'a': g.sv.arrows += 10; game_msg("10 Pfeile"); break;
 	case 'B': g.sv.bombs += 5; game_msg("5 Bomben"); break;
-	case 'G': g.sv.glut += 600; game_msg("Grosse Glutseele: +600 Glut"); break;
-	case 'v': g.sv.vit++; g.pl.hp = game_max_hp(); game_msg("Herz der Eiche: Vitalitaet +1"); break;
+	case 'G': g.sv.glut += 600; game_msg("Große Glutseele: +600 Glut"); break;
+	case 'v': g.sv.vit++; g.pl.hp = game_max_hp(); game_msg("Herz der Eiche: Vitalität +1"); break;
 	default: g.sv.glut += 150; game_msg("Glutseele: +150 Glut"); break;
 	}
 	if (ch == 'b' || ch == 'o' || ch == 'h' || ch == 'K' || ch == 'f' || ch == 'v') { g.ui = UI_ITEMGET; audio_play(SFX_ITEM, 0.9f); }
@@ -390,13 +390,13 @@ void game_do_interact(void) {
 			g.sv.keys[g.sv.map]--;
 			o->state = 1; o->t = 0; obj_set_done(o->idx); lvl_set_type(o->cx, o->cz, C_FLOOR);
 			audio_play(SFX_DOOR, 0.8f);
-		} else { game_msg("Verschlossen. Du brauchst einen kleinen Schluessel."); audio_play(SFX_CLICK, 0.4f); }
+		} else { game_msg("Verschlossen. Du brauchst einen kleinen Schlüssel."); audio_play(SFX_CLICK, 0.4f); }
 		break;
 	case 3:
 		if (g.sv.bigKey & (1 << g.sv.map)) {
 			o->state = 1; o->t = 0; obj_set_done(o->idx); lvl_set_type(o->cx, o->cz, C_FLOOR);
 			audio_play(SFX_DOOR, 1.0f);
-		} else { game_msg("Ein maechtiges Siegel. Der grosse Schluessel fehlt."); audio_play(SFX_CLICK, 0.4f); }
+		} else { game_msg("Ein mächtiges Siegel. Der große Schlüssel fehlt."); audio_play(SFX_CLICK, 0.4f); }
 		break;
 	case 4: {
 		int first = !game_shrine_lit(g.sv.map, o->param);
@@ -405,7 +405,7 @@ void game_do_interact(void) {
 		game_rest();
 		g.ui = UI_REST;
 		p->st = PS_REST; p->t = 0;
-		if (first) game_big("Lichtschrein entzuendet");
+		if (first) game_big("Lichtschrein entzündet");
 	} break;
 	case 6: {
 		o->alive = 0;
@@ -414,7 +414,7 @@ void game_do_interact(void) {
 		g.sv.flasksMax++; g.sv.flasks = g.sv.flasksMax;
 		g.itemGet = 'S'; g.ui = UI_ITEMGET;
 		audio_play(SFX_ITEM, 1.0f);
-		game_msg("Siegel des Lichts! Und eine weitere Traenenflasche.");
+		game_msg("Siegel des Lichts! Und eine weitere Tränenflasche.");
 		Obj* po = obj_add(O_PORTAL, o->cx, o->cz);
 		if (po) po->p = o->p;
 	} break;
@@ -533,7 +533,7 @@ static void groupsUpdate(void) {
 				o->state = 1; o->t = 0; obj_set_done(o->idx); lvl_set_type(o->cx, o->cz, C_FLOOR);
 			}
 			audio_play(SFX_SECRET, 0.8f);
-			game_msg("Ein Tor hat sich geoeffnet.");
+			game_msg("Ein Tor hat sich geöffnet.");
 		}
 	}
 }
@@ -594,7 +594,7 @@ static void objectsUpdate(float dt) {
 			if (frand() < 0.25f) fx_part(v3add(o->p, v3(frs() * 0.3f, 0.3f, frs() * 0.3f)), v3(0, 1.2f, 0), 0x40FFA0, 0.18f, 1.0f, 1, 0);
 			if (v3len(v3sub(o->p, p->p)) < 1.4f) {
 				g.sv.glut += o->param; g.sv.dropAmt = 0; o->alive = 0;
-				game_msg("Verlorene Glut zurueckgewonnen");
+				game_msg("Verlorene Glut zurückgewonnen");
 				audio_play(SFX_GLUT, 0.9f);
 				fx_burst(o->p, 20, 0x40FFA0, 3, 0.2f, 0.8f, 1, 0);
 			}
@@ -867,7 +867,7 @@ void game_update(float dt, const Input* in) {
 }
 
 const char* enemy_name(int type) {
-	static const char* n[A_TYPES] = { "Hohlwicht", "Schattenhund", "Knochenschuetze", "Steinwaechter", "Irrlicht", "Knochendiener",
-		"Der Dornenhirsch", "Die Knochenkoenigin", "Der Glutkoloss", "Umbra, dein Schatten", "Schatten", "" };
+	static const char* n[A_TYPES] = { "Hohlwicht", "Schattenhund", "Knochenschütze", "Steinwächter", "Irrlicht", "Knochendiener",
+		"Der Dornenhirsch", "Die Knochenkönigin", "Der Glutkoloss", "Umbra, dein Schatten", "Schatten", "" };
 	return n[type];
 }

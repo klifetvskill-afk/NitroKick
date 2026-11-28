@@ -163,7 +163,7 @@ static int riposteCandidate(void) {
 static void useItem(void) {
 	Player* p = &g.pl;
 	int it = g.sv.curItem;
-	if (!game_has(it)) { game_msg("Kein Gegenstand ausgeruestet"); return; }
+	if (!game_has(it)) { game_msg("Kein Gegenstand ausgerüstet"); return; }
 	if (it == IT_BOW) {
 		if (g.sv.arrows == 0) { game_msg("Keine Pfeile"); audio_play(SFX_CLICK, 0.4f); return; }
 		p->st = PS_BOW; p->t = 0; p->draw = 0;
@@ -320,7 +320,7 @@ void player_update(float dt, const Input* in) {
 			if (p->lock >= 0) p->yaw = yawTo(p->p, g.act[p->lock].p);
 		} else if (in->down & IN_X) {
 			if (g.sv.flasks > 0) { p->st = PS_DRINK; p->t = 0; }
-			else { game_msg("Keine Traenen mehr. Ruhe an einem Lichtschrein."); audio_play(SFX_CLICK, 0.4f); }
+			else { game_msg("Keine Tränen mehr. Ruhe an einem Lichtschrein."); audio_play(SFX_CLICK, 0.4f); }
 		} else if (in->down & IN_Y) useItem();
 	} break;
 	case PS_ROLL: {

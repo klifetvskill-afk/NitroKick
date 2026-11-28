@@ -191,14 +191,18 @@ clean:
 #---------------------------------------------------------------------------------
 MAKEROM		?=	makerom
 BANNERTOOL	?=	bannertool
+VERSION_MAJOR	?=	1
+VERSION_MINOR	?=	0
+VERSION_MICRO	?=	0
+ROMVER		=	-major $(VERSION_MAJOR) -minor $(VERSION_MINOR) -micro $(VERSION_MICRO)
 cia: all
 	@smdhtool --create "$(APP_TITLE)" "$(APP_DESCRIPTION)" "$(APP_AUTHOR)" $(TOPDIR)/meta/icon.png $(BUILD)/icon.icn
 	@if command -v $(BANNERTOOL) >/dev/null 2>&1; then \
 		$(BANNERTOOL) makebanner -i meta/banner.png -a meta/banner.wav -o $(BUILD)/banner.bnr && \
-		$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/icon.icn -banner $(BUILD)/banner.bnr -exefslogo -target t; \
+		$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/icon.icn -banner $(BUILD)/banner.bnr -exefslogo -target t $(ROMVER); \
 	else \
 		echo "bannertool nicht gefunden - CIA ohne 3D-Banner"; \
-		$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/icon.icn -exefslogo -target t; \
+		$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf meta/app.rsf -icon $(BUILD)/icon.icn -exefslogo -target t $(ROMVER); \
 	fi
 	@echo built ... $(TARGET).cia
 

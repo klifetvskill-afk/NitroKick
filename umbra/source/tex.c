@@ -132,8 +132,9 @@ static void gen_tile(int t) {
 				float e = bricks(x, y, 32, 32, &id);
 				float k = 0.22f + 0.1f * hsh(id, 3, 4) + 0.12f * n;
 				k *= 0.5f + 0.5f * e;
-				float vein = fabsf(fbm(x, y, 4, 3, 66) - 0.5f) < 0.018f ? 1 : 0;
-				put(x, y, k * 0.8f + vein * 0.6f, k * 0.7f + vein * 0.15f, k * 0.95f + vein * 0.85f, 1);
+				float vd = fabsf(fbm(x, y, 4, 3, 66) - 0.5f);
+				float vein = vd < 0.012f ? 0.55f : (vd < 0.022f ? 0.18f : 0);
+				put(x, y, k * 0.85f + vein * 0.5f, k * 0.75f + vein * 0.12f, k * 1.0f + vein * 0.8f, 1);
 			} break;
 			case TX_ASH: {
 				float k = 0.25f + 0.3f * n + 0.15f * n2;

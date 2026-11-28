@@ -528,11 +528,12 @@ static void drawActors(void) {
 			hum_draw(HM_HERO, &ps, pos, a->yaw, 1, flashTint(dark, a->flash), alpha * (a->type == A_SHADE ? 0.8f : 1), &a->tip, &a->base);
 			// Schattenaura
 			gfx_mode(GM_ADD);
-			hum_draw(HM_HERO, &ps, v3add(pos, v3(0, -0.02f, 0)), a->yaw, 1.05f, 0x6020C0, 0.18f * alpha, NULL, NULL);
+			hum_draw(HM_HERO, &ps, v3add(pos, v3(0, -0.03f, 0)), a->yaw, 1.07f, 0x8030FF, 0.35f * alpha, NULL, NULL);
 			gfx_mode(alpha < 1 ? GM_ALPHA : GM_OPAQUE);
 			// rote Augen
 			V3 eye = v3add(pos, v3(sinf(a->yaw) * 0.14f, 1.62f + ps.bob, cosf(a->yaw) * 0.14f));
-			billboard(eye, 0.12f, 0xFF2030, 0.9f * alpha);
+			billboard(eye, 0.18f, 0xFF2030, 0.95f * alpha);
+			if (a->type == A_UMBRA) billboard(v3add(pos, v3(0, 1.0f, 0)), 1.6f, 0x5010A0, 0.25f * alpha);
 		} break;
 		case A_NPC: {
 			int model = a->npc == 1 ? HM_MERCHANT : (a->npc >= 3 ? HM_SPIRIT : HM_MIRA);

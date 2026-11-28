@@ -17,7 +17,7 @@ static int s_mode = -1;
 static unsigned s_fogCol;
 static float s_amb = 0.45f, s_dif = 0.6f;
 
-#define DYN_BYTES (640 * 1024)
+#define DYN_BYTES (1536 * 1024)
 static u8* s_dyn[2];
 static int s_dynFrame, s_dynUsed;
 

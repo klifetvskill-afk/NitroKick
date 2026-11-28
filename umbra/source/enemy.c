@@ -112,7 +112,7 @@ void enemy_damage(Actor* a, float dmg, float poiseDmg, V3 from, int kind) {
 			} else {
 				audio_play(SFX_BLOCK, 0.7f);
 				fx_burst(v3add(a->p, v3(0, 2.0f, 0)), 6, 0xA0C0FF, 2, 0.2f, 0.3f, 1, 0);
-				if (kind == 0) game_msg("Die Barriere haelt jedem Schwert stand ...");
+				if (kind == 0) game_msg("Die Barriere hält jedem Schwert stand ...");
 			}
 			return;
 		}
@@ -120,7 +120,7 @@ void enemy_damage(Actor* a, float dmg, float poiseDmg, V3 from, int kind) {
 	case A_COLOSSUS:
 		if (kind == 3 && a->aux > 0) {
 			setSt(a, ES_STAGGER); a->aux2 = 5.0f; a->aux = 0;
-			game_msg("Du reisst den Glutkern heraus!");
+			game_msg("Du reißt den Glutkern heraus!");
 			audio_play(SFX_ROAR, 1.0f);
 			g.cam.shake = 0.6f;
 			return;
@@ -167,7 +167,7 @@ void enemy_damage(Actor* a, float dmg, float poiseDmg, V3 from, int kind) {
 			g.sv.glut += GLUT[a->type];
 			fx_burst(v3add(a->p, v3(0, 1.0f, 0)), 10, 0x40FFA0, 2, 0.12f, 0.7f, 1, -3);
 		}
-		if (isBoss(a) && a->type != A_UMBRA) game_big("Waechter bezwungen");
+		if (isBoss(a) && a->type != A_UMBRA) game_big("Wächter bezwungen");
 		if (p->lock == (int)(a - g.act)) p->lock = -1;
 		// Diener des Bosses verschwinden mit ihm
 		if (isBoss(a)) for (int i = 0; i < g.nact; i++) if (g.act[i].alive && (g.act[i].type == A_BONE || g.act[i].type == A_SHADE)) { setSt(&g.act[i], ES_DYING); }
@@ -552,7 +552,7 @@ static void queen(Actor* a, float dt) {
 static void colossus(Actor* a, float dt) {
 	bossWake(a);
 	if (!a->aware) return;
-	phaseCheck(a, "Der Koloss glueht vor Zorn. Lava bricht hervor!");
+	phaseCheck(a, "Der Koloss glüht vor Zorn. Lava bricht hervor!");
 	if (a->phase && a->st != ES_DYING) eruptions(a, dt, 2.8f, 0xFF6010);
 	if (a->aux > 0 && a->st != ES_STAGGER) a->aux -= dt;
 	switch (a->st) {
@@ -580,7 +580,7 @@ static void colossus(Actor* a, float dt) {
 				fx_burst(v3add(c, v3(0, 0.2f, 0)), 30, 0xFF7020, 6, 0.4f, 0.8f, 1, 6);
 				fx_burst(v3add(c, v3(0, 0.2f, 0)), 20, 0x706050, 5, 0.5f, 1.0f, 0, 8);
 				a->aux = 3.2f; // Kern liegt frei
-				game_msg("Der Glutkern glueht - jetzt der Enterhaken!");
+				game_msg("Der Glutkern glüht - jetzt der Enterhaken!");
 			}
 			if (a->t > 0.3f) setSt(a, ES_RECOVER);
 		} else {
@@ -616,7 +616,7 @@ static void umbra(Actor* a, float dt) {
 	if (!a->aware) return;
 	if (!a->phase && a->hp < a->maxhp * 0.5f) {
 		a->phase = 1;
-		game_msg("\"Du kannst mich nicht toeten. Ich BIN du.\"");
+		game_msg("\"Du kannst mich nicht töten. Ich BIN du.\"");
 		audio_play(SFX_ROAR, 1.0f); g.cam.shake = 0.5f;
 		a->aux2 = 0;
 	}

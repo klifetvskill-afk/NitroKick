@@ -525,7 +525,7 @@ void models_init(void) {
 	mesh_beam(&s_bow, v3(0, sinf(-1.1f) * 0.55f, cosf(-1.1f) * 0.2f), v3(0, sinf(1.12f) * 0.55f, cosf(1.12f) * 0.2f), 0.005f, 0xE0E0E0);
 	up(&s_bow);
 	buildQuad(QM_HOUND, 1.0f, 0x3A3438, 0x241E22, 0xFF3020);
-	buildQuad(QM_STAG, 2.6f, 0x5A4A38, 0x3A2A1C, 0x80FF60);
+	buildQuad(QM_STAG, 2.6f, 0x9A8064, 0x5A4430, 0x80FF60);
 	buildObjects();
 	g_meshTile = TX_WHITE; g_meshUVScale = 1;
 }

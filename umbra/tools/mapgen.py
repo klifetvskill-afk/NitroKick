@@ -167,6 +167,8 @@ def forest():
     for (x, z) in [(16, 5), (31, 5), (16, 10), (31, 10), (23, 3), (24, 12)]:
         m.set(x, z, 'T')
     m.set(23, 7, 'b')
+    for (x, z) in [(13, 3), (34, 3), (13, 12), (34, 12)]:
+        m.set(x, z, 't')
     m.set(23, 14, 'B')
     # Nordhalle: grosser Schluessel, Ritter, Schrein
     m.rect(14, 15, 33, 22, '.')
@@ -229,6 +231,8 @@ def crypt():
     for (x, z) in [(17, 4), (32, 4), (17, 10), (32, 10)]:
         m.set(x, z, 'T')
     m.set(24, 6, 'b')
+    for (x, z) in [(15, 2), (34, 2), (15, 11), (34, 11), (24, 2)]:
+        m.set(x, z, 't')
     m.set(24, 13, 'B')
     # Vorraum mit grossem Schluessel
     m.rect(16, 14, 33, 23, '.')
@@ -285,6 +289,8 @@ def ash():
         m.set(x, z, 'T')
     m.ell(17, 8, 1.6, 2.2, '^'); m.ell(34, 8, 1.6, 2.2, '^')
     m.set(25, 3, 'b')
+    for (x, z) in [(13, 2), (38, 2), (13, 13), (38, 13)]:
+        m.set(x, z, 't')
     m.set(25, 15, 'B')
     # Landeplatz nach der Lavakluft
     m.rect(14, 16, 37, 21, '.')
@@ -341,6 +347,8 @@ def tower():
     for (x, z) in [(7, 3), (7, 9), (32, 3), (32, 9), (12, 1), (27, 1), (12, 11), (27, 11)]:
         m.set(x, z, 'M')
     m.set(19, 5, 'b')
+    for (x, z) in [(6, 2), (33, 2), (6, 10), (33, 10), (19, 1)]:
+        m.set(x, z, 't')
     m.rect(18, 12, 21, 12, '.')
     # Vorraum
     m.rect(8, 13, 31, 19, '.')

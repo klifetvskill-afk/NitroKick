@@ -60,5 +60,25 @@ int main(int argc, char** argv) {
 		g.cam.fov = 50;
 		char nm[32]; snprintf(nm, sizeof nm, "hero%d", k); shot(nm);
 	}
+	// Bosse und Gegner
+	{
+		int maps[4] = { MAP_FOREST, MAP_CRYPT, MAP_ASH, MAP_TOWER };
+		for (int k = 0; k < 4; k++) {
+			game_enter_map(maps[k], 0, SP_WARP); g.bigT = 0;
+			Actor* b = &g.act[g.bossIdx];
+			g.pl.p = v3add(b->p, v3(0, 0, 7)); g.pl.yaw = PI; g.cam.yaw = PI; g.cam.pitch = 0.25f;
+			b->aware = 1; b->st = ES_CHASE; b->cool = 5;
+			for (int f = 0; f < 50; f++) { g.pl.hp = 999; step(1, &none); }
+			g.msgT = 0;
+			char nm[32]; snprintf(nm, sizeof nm, "boss%d", k); shot(nm);
+		}
+		game_enter_map(MAP_TOWER, 0, SP_WARP); g.bigT = 0;
+		int types[5] = { A_HUSK, A_HOUND, A_ARCHER, A_KNIGHT, A_WISP };
+		g.nact = 0; memset(g.act, 0, sizeof(g.act)); for (int i = 0; i < MAX_ACT; i++) g.act[i].spawn = -1;
+		placeAt(19, 40, PI);
+		for (int k = 0; k < 5; k++) { Actor* a = actor_spawn(types[k], v3add(g.pl.p, v3(-4 + k * 2, 0, -5))); a->yaw = 0; }
+		g.cam.target = v3add(g.pl.p, v3(0, 1.0f, -5)); g.cam.eye = v3add(g.pl.p, v3(0, 2.2f, 1.0f));
+		shot("enemies");
+	}
 	return 0;
 }

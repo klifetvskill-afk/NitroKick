@@ -297,7 +297,7 @@ static void bakeLight(V3 p, V3 n, float ao, float* lr, float* lg, float* lb) {
 unsigned lvl_light_at(V3 p) {
 	float r, g, b;
 	bakeLight(v3add(p, v3(0, 1, 0)), v3norm(v3(s_sunDir.x, 0.6f, s_sunDir.z)), 1, &r, &g, &b);
-	return col_rgb(fminf(1, r * 1.1f + 0.1f), fminf(1, g * 1.1f + 0.1f), fminf(1, b * 1.1f + 0.1f));
+	return col_rgb(fminf(1, r * 1.15f + 0.2f), fminf(1, g * 1.15f + 0.2f), fminf(1, b * 1.15f + 0.22f));
 }
 
 // Vertex mit gebackenem Licht
@@ -556,9 +556,9 @@ static void collectLights(void) {
 			Cell* c = lvl_cell(x, z);
 			V3 ctr = v3((x + 0.5f) * CS, c->lvl * LVLH, (z + 0.5f) * CS);
 			switch (c->ch) {
-			case 't': addLight(v3(ctr.x, ctr.y + 1.8f, ctr.z), 9.0f, 0xFF9A40, 1.25f); break;
+			case 't': addLight(v3(ctr.x, ctr.y + 1.8f, ctr.z), g_lv.id == MAP_TOWER ? 11.0f : 10.0f, g_lv.id == MAP_TOWER ? 0xB070FF : 0xFF9A40, 1.3f); break;
 			case 'S': addLight(v3(ctr.x, ctr.y + 1.5f, ctr.z), 10.0f, 0xFFC870, 1.1f); break;
-			case '>': addLight(v3(ctr.x, ctr.y + 1.2f, ctr.z), 6.0f, 0x8090FF, 0.7f); break;
+			case '>': addLight(v3(ctr.x, ctr.y + 1.2f, ctr.z), 5.0f, 0x8090FF, 0.4f); break;
 			case 'B': addLight(v3(ctr.x, ctr.y + 2.5f, ctr.z), 7.0f, 0xC03030, 0.8f); break;
 			case 'c': addLight(v3(ctr.x, ctr.y + 1.2f, ctr.z), 5.0f, 0x60A0FF, 0.6f); break;
 			case '^': if (((x + z) & 1) == 0 && ((x / 2 + z) % 3) == 0) addLight(v3(ctr.x, ctr.y + 0.5f, ctr.z), 7.5f, 0xFF5010, 1.1f); break;
