@@ -48,6 +48,8 @@ enum {
 	PS_MOVE, PS_ROLL, PS_ATK, PS_CHARGE, PS_SPIN, PS_HEAVY, PS_HURT, PS_DRINK, PS_BOW, PS_THROW, PS_HOOKSHOT, PS_HOOKFLY,
 	PS_RIPOSTE, PS_FALL, PS_DEAD, PS_OPEN, PS_REST, PS_KNOCK
 };
+// Ausweichbewegungen (PS_ROLL): Rolle, anvisiert zur Seite rollen, nach vorn springen, Rueckwaertssalto
+enum { RK_ROLL, RK_LEFT, RK_RIGHT, RK_HOP, RK_FLIP };
 
 typedef struct {
 	V3 p, safe, kv;
@@ -56,7 +58,7 @@ typedef struct {
 	float t, hp, sta, staDelay, iframe, hurtT, parryT, walkPh, aimYaw, aimPitch, draw, charge, flash;
 	float blockT;
 	V3 hookP, hookTgt, tip, base, trail[12][2];
-	int rollAtk, lastWillUsed, drawn;
+	int rollAtk, lastWillUsed, drawn, rollKind; // rollKind: RK_*
 	float regenT, sheatheT;
 	int ntrail;
 } Player;

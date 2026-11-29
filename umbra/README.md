@@ -40,6 +40,7 @@ Seit die Sonne erlosch, ist Abend in Veyra. In jener Stunde löste sich ein Scha
 | **R halten** | Schild (Blocken kostet Ausdauer) |
 | R im Moment des Treffers | **Parade**, danach **B** für einen Konter |
 | **L** | Feind anvisieren / Kamera hinter den Helden |
+| Anvisiert + **A** mit Schiebepad | links/rechts: **Seitenrolle**, vorn: **Sprung** zum Ziel, hinten: **Rückwärtssalto** (alle unverwundbar im Flug) |
 | **X** | Tränenflasche (Heilung) |
 | **Y** | Gegenstand benutzen (Bogen: halten, zielen, loslassen) |
 | **ZL** oder Steuerkreuz links/rechts | Gegenstand wechseln (auch per Touchscreen) |

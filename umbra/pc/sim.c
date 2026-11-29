@@ -117,6 +117,39 @@ int main(void) {
 		CHECK(g.pl.st == PS_MOVE && g.pl.sprint, "A halten = Rennen");
 		step(30, &none);
 	}
+	// Anvisiert + A: Seitenrolle, Sprung nach vorn, Rueckwaertssalto (Blick bleibt beim Ziel)
+	{
+		placeAt(31, 34, 0); step(5, &none);
+		Actor* e = actor_spawn(A_HUSK, v3add(g.pl.p, v3(0, 0, 6.5f)));
+		e->aware = 0; e->st = ES_IDLE;
+		press(IN_L);
+		CHECK(e && g.pl.lock == (int)(e - g.act), "L visiert den Gegner an");
+		struct { float mx, my; int kind; const char* nm; } mv[4] = {
+			{ 1, 0, RK_RIGHT, "Anvisiert + A rechts: Seitenrolle nach rechts" }, { -1, 0, RK_LEFT, "Anvisiert + A links: Seitenrolle nach links" },
+			{ 0, 1, RK_HOP, "Anvisiert + A vorn: Sprung zum Ziel" }, { 0, -1, RK_FLIP, "Anvisiert + A hinten: Rueckwaertssalto" } };
+		for (int k = 0; k < 4; k++) {
+			g.pl.sta = 100; e->aware = 0; e->st = ES_IDLE;
+			V3 p0 = g.pl.p, to = v3sub(e->p, p0); to.y = 0; to = v3norm(to);
+			V3 right = v3(-to.z, 0, to.x);
+			Input in = none; in.mx = mv[k].mx; in.my = mv[k].my; in.down = IN_A; in.held = IN_A;
+			game_update(1 / 60.0f, &in); in.down = 0; in.held = 0; game_update(1 / 60.0f, &in);
+			int kindOk = g.pl.st == PS_ROLL && g.pl.rollKind == mv[k].kind;
+			int iframes = 0;
+			for (int f = 0; f < 40; f++) { e->aware = 0; e->st = ES_IDLE; game_update(1 / 60.0f, &none); if (g.pl.iframe > 0) iframes++; }
+			V3 d = v3sub(g.pl.p, p0);
+			float fw = v3dot(d, to), sd = v3dot(d, right);
+			float face = fabsf(wrapAngle(g.pl.yaw - yawTo(g.pl.p, e->p)));
+			int dirOk = mv[k].kind == RK_RIGHT ? sd > 2.0f : mv[k].kind == RK_LEFT ? sd < -2.0f : mv[k].kind == RK_HOP ? fw > 2.0f : fw < -2.0f;
+			CHECK(kindOk && dirOk && face < 0.35f && iframes > 10 && g.pl.st == PS_MOVE && g.pl.lock >= 0, mv[k].nm);
+			if (!(kindOk && dirOk)) printf("   kind %d/%d fw %.2f sd %.2f face %.2f iframes %d\n", g.pl.rollKind, mv[k].kind, fw, sd, face, iframes);
+			step(10, &none);
+		}
+		press(IN_L);
+		CHECK(g.pl.lock < 0, "L loest das Anvisieren");
+		{ Input in = none; in.mx = 1; in.down = IN_A; in.held = IN_A; game_update(1 / 60.0f, &in); in.down = 0; in.held = 0; game_update(1 / 60.0f, &in);
+		  CHECK(g.pl.st == PS_ROLL && g.pl.rollKind == RK_ROLL, "Ohne Anvisieren bleibt es die normale Rolle"); }
+		e->alive = 0; step(40, &none);
+	}
 	// Augenschalter am Friedhof mit Pfeil
 	{
 		g.sv.items |= 1 << IT_BOW; g.sv.arrows = 10; g.sv.curItem = IT_BOW;

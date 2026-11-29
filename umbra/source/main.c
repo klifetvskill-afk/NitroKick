@@ -511,6 +511,7 @@ static const char* const s_help[] = {
 	"R halten: Schild     R im Moment des Treffers: Parade",
 	"Nach einer Parade: B für einen Konter",
 	"L: Feind anvisieren (C-Stick: Ziel wechseln)",
+	"Anvisiert + A: <> Seitenrolle, ^ Sprung, v Salto",
 	"X: Tränenflasche     Y: Gegenstand   ZL/<>: wechseln",
 	"Steuerkreuz oben: Lumi um Rat fragen",
 	"Lichtschrein: Heilen, Stufe erhöhen, Reisen",
@@ -540,7 +541,7 @@ static void bottomPause(u32 kDown) {
 
 static void bottomHelp(u32 kDown) {
 	header("Steuerung");
-	for (int i = 0; i < 12; i++) text(8, 32 + i * 15.5f, 0.42f, i < 10 ? WHITE : GOLD, 0, "%s", s_help[i]);
+	for (int i = 0; i < 13; i++) text(8, 30 + i * 15.0f, 0.42f, i < 11 ? WHITE : GOLD, 0, "%s", s_help[i]);
 	if (kDown & (KEY_A | KEY_B | KEY_START) || touched(0, 0, 320, 240)) { s_app = g.sv.magic ? APP_PAUSE : APP_TITLE; audio_play(SFX_CLICK, 0.5f); }
 }
 
