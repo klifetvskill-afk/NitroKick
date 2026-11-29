@@ -95,6 +95,29 @@ int main(int argc, char** argv) {
 			shot(fr[k].nm);
 		}
 	}
+	// Weggesteckt / gezogen / Parade-Taumeln / Gras
+	{
+		game_enter_map(MAP_OVER, 0, SP_START); g.bigT = 0;
+		killAllForShots();
+		placeAt(31, 34, 0); g.pl.lock = -1; g.pl.st = PS_MOVE; g.pl.drawn = 0;
+		for (int f = 0; f < 30; f++) { g.time += 1 / 60.0f; soft_clear(0); render_world(); }
+		g.cam.target = v3add(g.pl.p, v3(0, 0.95f, 0)); g.cam.eye = v3add(g.pl.p, v3(1.6f, 1.3f, 1.6f)); g.cam.fov = 48;
+		shot("stow0");
+		g.cam.eye = v3add(g.pl.p, v3(-1.8f, 1.3f, -1.2f)); shot("stow1");
+		g.pl.drawn = 1;
+		for (int f = 0; f < 30; f++) { g.time += 1 / 60.0f; soft_clear(0); render_world(); }
+		g.cam.eye = v3add(g.pl.p, v3(2.2f, 1.3f, 0.6f)); shot("drawn0");
+		// Hohlwicht taumelt nach einer Parade
+		Actor* a = actor_spawn(A_HUSK, v3add(g.pl.p, v3(0, 0, 2.0f)));
+		a->yaw = PI; a->aware = 1; a->st = ES_PARRIED; a->t = 0;
+		for (int f = 0; f < 24; f++) { g.time += 1 / 60.0f; a->t += 1 / 60.0f; soft_clear(0); render_world(); }
+		g.cam.target = v3add(g.pl.p, v3(0, 1.0f, 1.0f)); g.cam.eye = v3add(g.pl.p, v3(3.0f, 1.6f, 1.0f));
+		shot("parried");
+		a->alive = 0;
+		// Gras aus der Naehe
+		g.cam.target = v3add(g.pl.p, v3(0, 0.3f, 3.0f)); g.cam.eye = v3add(g.pl.p, v3(0.5f, 1.2f, -0.5f)); g.cam.fov = 58;
+		shot("grass");
+	}
 	// Ausruestung: alle Schwerter und Schilde
 	{
 		game_enter_map(MAP_OVER, 0, SP_START); g.bigT = 0;

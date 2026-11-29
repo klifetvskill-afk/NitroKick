@@ -1,6 +1,6 @@
 # UMBRA: Schatten von Veyra
 
-**3D-Action-Adventure für den New Nintendo 3DS / New 2DS XL.** Düstere Dämmerwelt, Souls-artige Kämpfe, Dungeons mit Rätseln, Schlüsseln, Gegenständen und Wächtern. Eigene Welt, eigene Figuren, eigene Musik, alles im Code erzeugt.
+**Für den New Nintendo 3DS / New 2DS XL.** Düstere Dämmerwelt, Souls-artige Kämpfe, Dungeons mit Rätseln, Schlüsseln, Gegenständen und Wächtern. Eigene Welt, eigene Figuren, eigene Musik, alles im Code erzeugt.
 
 ![Screenshots](meta/screenshots.png)
 

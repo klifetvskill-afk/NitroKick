@@ -69,7 +69,7 @@ static void idle(Pose* ps, float t, int guard) {
 	ps->headP = -b * 0.01f;
 	ps->headY = sinf(t * 0.37f) * 0.15f * (guard ? 0.3f : 1);
 	ps->armL[0] = 0.08f; ps->armL[1] = 0.16f + b * 0.02f; ps->elbowL = -0.3f;
-	ps->armR[0] = -0.2f; ps->armR[1] = 0.2f; ps->elbowR = -0.6f; ps->wpn = 1.45f;
+	ps->armR[0] = -0.3f; ps->armR[1] = 0.25f; ps->elbowR = -0.95f; ps->wpn = 0.95f;
 	ps->shd = 0.25f;
 	if (guard) {
 		ps->kneeL = ps->kneeR = 0.32f; ps->legL = -0.25f; ps->legR = 0.12f; ps->legOutL = ps->legOutR = 0.08f;
@@ -134,16 +134,24 @@ static void playerTarget(Pose* ps, float dt) {
 	Player* p = &g.pl;
 	AnimState* s = &s_pl;
 	float t = p->t;
-	int enemyNear = p->lock >= 0;
+	int st0 = p->st;
+	int stow = !p->drawn && st0 != PS_ATK && st0 != PS_SPIN && st0 != PS_HEAVY && st0 != PS_CHARGE && st0 != PS_RIPOSTE;
+	if (st0 == PS_DRINK || st0 == PS_REST || st0 == PS_OPEN || st0 == PS_BOW || st0 == PS_THROW || st0 == PS_HOOKSHOT || st0 == PS_HOOKFLY || g.ui == UI_ITEMGET) stow = 1;
+	int enemyNear = p->lock >= 0 && !stow;
 	idle(ps, g.time, enemyNear);
+	if (stow) {
+		// Haende frei: rechter Arm haengt locker wie der linke
+		ps->armR[0] = 0.06f; ps->armR[1] = 0.16f; ps->elbowR = -0.32f; ps->armL[1] = 0.16f;
+	}
 	float a = s->speed / 4.4f;
 	switch (p->st) {
 	case PS_MOVE: {
 		if (a > 0.05f) {
 			s->ph += dt * (4.2f + s->speed * 1.55f);
 			if (enemyNear && !p->sprint) { idle(ps, g.time, 1); }
+			if (stow) { ps->armR[0] = 0.06f; ps->elbowR = -0.32f; }
 			gait(ps, s->ph, a, enemyNear ? 0.4f : 1);
-			if (p->sprint) { ps->armR[0] = 0.55f; ps->elbowR = -0.6f; ps->wpn = 1.9f; ps->lean += 0.12f; }
+			if (p->sprint) { ps->lean += 0.12f; ps->elbowL -= 0.3f; ps->elbowR -= 0.3f; }
 			ps->roll += -s->turn * 0.05f * fminf(1, a);
 		} else s->ph = 0;
 		if (p->blocking) {
@@ -267,6 +275,8 @@ static void playerTarget(Pose* ps, float dt) {
 		ps->armL[1] = ps->armR[1] = 0.5f * f;
 	} break;
 	}
+	ps->stowed = stow;
+	if (stow) { ps->hideWeapon = 0; if (p->st != PS_BOW) ps->bowL = 0; }
 	// Blick zum Ziel oder Gespraechspartner
 	if (p->lock >= 0 && p->st == PS_MOVE && g.act[p->lock].alive) {
 		float d = wrapAngle(yawTo(p->p, g.act[p->lock].p) - p->yaw);
@@ -366,7 +376,7 @@ static void enemyTarget(Actor* a, AnimState* s, Pose* ps, float dt) {
 			ps->armL[0] = ps->armR[0] = -tuck; ps->elbowL = ps->elbowR = -1.4f * tuck;
 		}
 		if (a->st == ES_S2) { float u = ez(t / 0.6f); ps->armR[0] = lerpf(-2.6f, -1.0f, u); ps->elbowR = -0.2f; ps->wpn = PI / 2; ps->lean = 0.25f * u; }
-		if (a->st == ES_PARRIED || a->st == ES_STAGGER) { ps->lean = -0.45f; ps->armR[0] = 0.4f; ps->armL[0] = -0.4f; ps->headP = -0.45f; ps->kneeL = ps->kneeR = 0.4f; }
+		if (a->st == ES_STAGGER) { ps->lean = -0.45f; ps->armR[0] = 0.4f; ps->armL[0] = -0.4f; ps->headP = -0.45f; ps->kneeL = ps->kneeR = 0.4f; }
 	} break;
 	case A_NPC: {
 		ps->armL[0] = 0.05f; ps->armR[0] = -0.2f; ps->elbowR = -0.6f; ps->wpn = 1.3f;
@@ -378,10 +388,21 @@ static void enemyTarget(Actor* a, AnimState* s, Pose* ps, float dt) {
 		if (a->npc >= 3) ps->bob = sinf(g.time * 1.5f) * 0.05f + 0.05f;
 	} break;
 	}
-	if (a->st == ES_PARRIED && a->type != A_UMBRA) {
-		float u = ez(t / 0.25f);
-		ps->lean = -0.4f * u; ps->headP = -0.45f * u; ps->armR[0] = 0.3f * u; ps->armR[1] = 0.6f * u; ps->armL[0] = -0.3f; ps->kneeL = ps->kneeR = 0.35f * u;
-		ps->bob = -0.08f * u;
+	if (a->st == ES_PARRIED) {
+		// Taumeln: Oberkoerper nach hinten, Arme rudern, Ausfallschritt zurueck, wackeln
+		float u = ez(t / 0.2f) * (1 - ez((t - 1.4f) / 0.4f));
+		float w = sinf(t * 9) * (1 - clampf(t / 1.4f, 0, 1));
+		ps->lean = -0.55f * u + 0.08f * w; ps->roll = 0.15f * w * u; ps->headP = -0.5f * u; ps->headR = 0.2f * w * u;
+		ps->armR[0] = (-0.6f + 0.5f * w) * u; ps->armR[1] = 1.0f * u; ps->elbowR = -0.4f;
+		ps->armL[0] = (-0.8f - 0.5f * w) * u; ps->armL[1] = 0.9f * u; ps->elbowL = -0.5f;
+		ps->legL = -0.4f * u; ps->legR = 0.55f * u; ps->kneeL = 0.5f * u; ps->kneeR = 0.3f * u; ps->bob = -0.1f * u;
+		ps->wpn = 0.3f;
+	}
+	if (a->recoil > 0 && a->st != ES_PARRIED) {
+		// Rueckstoss vom Schild: kurz aus dem Gleichgewicht
+		float u = sinf(clampf(1 - a->recoil / 0.5f, 0, 1) * PI);
+		ps->lean -= 0.4f * u; ps->headP -= 0.35f * u; ps->armR[0] += 0.7f * u; ps->armR[1] += 0.6f * u; ps->elbowR += 0.4f * u;
+		ps->armL[1] += 0.6f * u; ps->legR += 0.4f * u; ps->legL -= 0.2f * u; ps->kneeL += 0.3f * u; ps->roll += 0.12f * u;
 	}
 	if (a->st == ES_STAGGER && a->type != A_COLOSSUS && a->type != A_QUEEN && a->type != A_UMBRA) {
 		float u = 1 - ez(t / 0.5f);

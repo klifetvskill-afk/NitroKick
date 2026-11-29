@@ -1,4 +1,4 @@
-// UMBRA - Schatten von Veyra: 3D-Action-Adventure fuer den (New) Nintendo 3DS / 2DS
+// UMBRA - Schatten von Veyra (New Nintendo 3DS / 2DS)
 #include <3ds.h>
 #include <citro3d.h>
 #include <citro2d.h>
@@ -589,6 +589,36 @@ static void titleScene(float dt) {
 	g.cam.shake = 0;
 }
 
+// ---------------------------------------------------------------- Ladebildschirm
+static C3D_RenderTarget *s_topT, *s_botT;
+static const char* s_loadLabel = "Lade ...";
+static float s_loadBase = 0, s_loadSpan = 1;
+static u64 s_loadLast;
+static void loadingScreen(const char* label, float prog) {
+	C2D_TextBufClear(s_tbuf);
+	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+	C3D_RenderTargetClear(s_topT, C3D_CLEAR_ALL, 0x060408FF, 0);
+	C2D_TargetClear(s_botT, C2D_Color32(6, 4, 8, 255));
+	C2D_Prepare();
+	C2D_SceneBegin(s_topT);
+	// verfinsterte Sonne
+	float t = osGetTime() / 1000.0f;
+	for (int i = 6; i >= 1; i--) C2D_DrawCircleSolid(200, 92, 0.5f, 30 + i * 4 + sinf(t * 2 + i) * 1.5f, RGBA(255, 150 + i * 10, 80, 18 + 6 * (6 - i)));
+	C2D_DrawCircleSolid(200, 92, 0.5f, 30, RGBA(4, 2, 8, 255));
+	text(200, 140, 0.9f, RGBA(230, 220, 240, 255), C2D_AlignCenter, "UMBRA");
+	text(200, 176, 0.48f, RGBA(190, 170, 140, 255), C2D_AlignCenter, "%s", label);
+	rect(100, 204, 200, 6, RGBA(40, 30, 50, 255));
+	rect(100, 204, 200 * clampf(prog, 0, 1), 6, RGBA(230, 180, 100, 255));
+	C2D_SceneBegin(s_botT);
+	text(160, 110, 0.45f, RGBA(120, 110, 130, 255), C2D_AlignCenter, "Bitte warten ...");
+	C3D_FrameEnd(0);
+	s_loadLast = osGetTime();
+}
+static void lvlProgress(float f) {
+	if (!s_topT || osGetTime() - s_loadLast < 60) return;
+	loadingScreen(s_loadLabel, s_loadBase + f * s_loadSpan);
+}
+
 // ---------------------------------------------------------------- main
 int main(int argc, char** argv) {
 	osSetSpeedupEnable(true);
@@ -602,14 +632,9 @@ int main(int argc, char** argv) {
 	C3D_RenderTarget* bottom = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
 	s_tbuf = C2D_TextBufNew(8192);
 
-	// Ladebild
-	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-	C3D_RenderTargetClear(top, C3D_CLEAR_ALL, 0x000000FF, 0);
-	C2D_TargetClear(bottom, C2D_Color32(0, 0, 0, 255));
-	C2D_SceneBegin(top);
-	text(200, 110, 0.6f, RGBA(200, 190, 180, 255), C2D_AlignCenter, "Die Dämmerung erwacht ...");
-	C3D_FrameEnd(0);
-
+	s_topT = top; s_botT = bottom;
+	g_lvlProgress = lvlProgress;
+	loadingScreen("Die Dämmerung erwacht ...", 0.02f);
 	gfx3ds_init();
 	{
 		static unsigned atlas[TEX_SIZE * TEX_SIZE];
@@ -619,19 +644,24 @@ int main(int argc, char** argv) {
 		tex_generate_extra(1, ext); gfx_tex_extra(1, ext);
 		tex_generate_extra(2, ext); gfx_tex_extra(2, ext);
 	}
+	loadingScreen("Figuren werden geformt ...", 0.15f);
 	models_init();
 	cfgRead();
+	loadingScreen("Klänge werden gestimmt ...", 0.3f);
 	audio_init();
 	audio_set_enabled(s_sound);
 	{ SaveData tmp; s_hasSave = saveRead(&tmp); }
 	memset(&g, 0, sizeof(g));
+	s_loadLabel = "Veyra wird erleuchtet ..."; s_loadBase = 0.45f; s_loadSpan = 0.55f;
 	game_enter_map(MAP_OVER, 0, SP_START);
+	s_loadLabel = "Lade ..."; s_loadBase = 0; s_loadSpan = 1;
 	g.bigT = 0;
 	memset(&g.sv, 0, sizeof(g.sv));
 	audio_music(MUS_TITLE);
 
 	u64 last = osGetTime();
 	while (aptMainLoop() && !s_quit) {
+		audio_update();
 		hidScanInput();
 		irrstScanInput();
 		u32 kDown = hidKeysDown();
@@ -706,7 +736,6 @@ int main(int argc, char** argv) {
 			float wob = sinf(s_time * 0.8f) * 2;
 			textShadow(200, 60 + wob, 1.9f, RGBA(230, 220, 240, 255), C2D_AlignCenter, "UMBRA");
 			text(200, 112 + wob, 0.6f, RGBA(200, 170, 120, 255), C2D_AlignCenter, "Schatten von Veyra");
-			text(200, 214, 0.42f, DIM, C2D_AlignCenter, "Ein Action-Adventure in der ewigen Dämmerung");
 		} else if (s_app == APP_INTRO) {
 			rect(0, 0, 400, 240, RGBA(0, 0, 0, 200));
 			if (s_page < g_introN) {

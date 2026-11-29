@@ -69,7 +69,7 @@ static void gen_tile(int t) {
 			} break;
 			case TX_GRASS: {
 				float bl = fbm(x * 0.5f, y * 3.0f, 16, 2, 41);
-				float k = 0.55f + 0.35f * n + 0.25f * bl;
+				float k = 0.62f + 0.28f * n + 0.1f * bl;
 				float dry = fbm(x, y, 2, 2, 99);
 				put(x, y, k * (0.30f + 0.25f * dry), k * (0.52f + 0.08f * dry), k * 0.22f, 1);
 			} break;

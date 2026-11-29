@@ -65,12 +65,19 @@ static int meleeHit(Actor* a, float reach, float cone, float dmg, float knock, i
 	if (fabsf(wrapAngle(yawTo(a->p, p->p) - a->yaw)) > cone && d > 1.0f) return 0;
 	a->done = 1;
 	int r = player_damage(dmg, a->p, unblock, knock);
+	int big = a->type == A_STAG || a->type == A_COLOSSUS || a->type == A_QUEEN;
 	if (r == 2) {
+		// Pariert: der Gegner taumelt rueckwaerts und ist offen fuer einen Konter
 		setSt(a, ES_PARRIED);
-		a->kv = v3scale(fwdOf(a->yaw), -2.5f);
-		game_msg("Pariert! B: Konter");
-	} else if (r == 1) {
-		a->kv = v3scale(fwdOf(a->yaw), -1.5f);
+		a->kv = v3scale(fwdOf(a->yaw), -3.8f);
+		a->recoil = 0.8f;
+		fx_smoke(v3add(a->p, v3(0, 0.1f, 0)), 3, 0x7A7060, 0.45f);
+	} else if (r == 1 && !big) {
+		// Schlag prallt am Schild ab: Gegner verliert kurz das Gleichgewicht
+		setSt(a, ES_RECOVER);
+		a->recoil = 0.5f;
+		a->kv = v3scale(fwdOf(a->yaw), -2.8f);
+		fx_smoke(v3add(a->p, v3(0, 0.1f, 0)), 2, 0x7A7060, 0.35f);
 	}
 	return r;
 }
@@ -112,7 +119,6 @@ void enemy_damage(Actor* a, float dmg, float poiseDmg, V3 from, int kind) {
 			} else {
 				audio_play(SFX_BLOCK, 0.7f);
 				fx_burst(v3add(a->p, v3(0, 2.0f, 0)), 6, 0xA0C0FF, 2, 0.2f, 0.3f, 1, 0);
-				if (kind == 0) game_msg("Die Barriere hält jedem Schwert stand ...");
 			}
 			return;
 		}
@@ -733,6 +739,7 @@ static void npc(Actor* a, float dt) {
 void enemy_update(Actor* a, float dt) {
 	a->t += dt;
 	if (a->erupt > 0) a->erupt -= dt;
+	if (a->recoil > 0) a->recoil -= dt;
 	if (a->flash > 0) a->flash -= dt;
 	if (a->type == A_NPC) { npc(a, dt); return; }
 	if (a->st == ES_STAGGER || a->st == ES_PARRIED || a->st == ES_DYING) {

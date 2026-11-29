@@ -11,3 +11,4 @@ void audio_exit(void);
 void audio_set_enabled(int on);
 void audio_play(int id, float vol);
 void audio_music(int track);
+void audio_update(void);   // pro Bild: Musik stueckweise erzeugen

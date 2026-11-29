@@ -33,8 +33,8 @@ include $(DEVKITARM)/3ds_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	Umbra
 APP_TITLE	:=	Umbra
-APP_DESCRIPTION	:=	Schatten von Veyra
-APP_AUTHOR	:=	Umbra Team
+APP_DESCRIPTION	:=	Umbra
+APP_AUTHOR	:=	Umbra
 ICON		:=	meta/icon.png
 BUILD		:=	build
 SOURCES		:=	source

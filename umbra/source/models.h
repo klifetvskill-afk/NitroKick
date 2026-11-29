@@ -16,7 +16,7 @@ typedef struct {
 	float kneeL, kneeR;               // Knie (positiv = beugen)
 	float wpn, wpnRoll, shd;          // Waffe / Schild relativ zur Hand
 	float hairX, hairZ, cape;         // Nachschwingen
-	int hideWeapon, bowL;
+	int hideWeapon, bowL, stowed; // stowed: Schwert in der Scheide, Schild auf dem Ruecken
 } Pose;
 #define POSE_NF ((int)(offsetof(Pose, hideWeapon) / sizeof(float)))
 void pose_base(Pose* ps);

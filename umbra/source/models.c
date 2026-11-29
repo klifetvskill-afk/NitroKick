@@ -40,7 +40,7 @@ void pose_base(Pose* ps) {
 void pose_blend(Pose* cur, const Pose* t, float k) {
 	float* a = (float*)cur; const float* b = (const float*)t;
 	for (int i = 0; i < POSE_NF; i++) a[i] += (b[i] - a[i]) * k;
-	cur->hideWeapon = t->hideWeapon; cur->bowL = t->bowL;
+	cur->hideWeapon = t->hideWeapon; cur->bowL = t->bowL; cur->stowed = t->stowed;
 }
 
 // ----------------------------------------------------------- Bausteine
@@ -222,6 +222,7 @@ static void roundShield(Mesh* m, float s, unsigned wood, unsigned rim, unsigned 
 #define HSH 4
 static Part s_heroSw[2][HSW], s_heroSh[2][HSH];
 static V3 s_heroTip[HSW];
+static M4 s_sheathM, s_backM; // Scheide (Becken-Raum) und Schild auf dem Ruecken (Oberkoerper-Raum)
 int g_heroSword, g_heroShield;
 
 static void buildHeroGear(int lod) {
@@ -308,9 +309,21 @@ static void buildHero(void) {
 	mesh_lathe(m, v3(0, 0, 0), bl, 4, 14, 1, 0.86f, leather);
 	mesh_ellipsoid(m, v3(0, 0.055f, 0.152f), v3(0.036f, 0.03f, 0.012f), 8, 4, gold);
 	mesh_ellipsoid(m, v3(0, 0.055f, 0.16f), v3(0.018f, 0.015f, 0.006f), 6, 3, leatherD);
-	mesh_capsule(m, v3(0.17f, 0.04f, 0.04f), v3(0.215f, -0.48f, -0.2f), 0.032f, 0.026f, 6, leatherD);
-	mesh_ellipsoid(m, v3(0.216f, -0.49f, -0.205f), v3(0.03f, 0.04f, 0.03f), 6, 4, gold);
-	mesh_ellipsoid(m, v3(0.16f, 0.05f, 0.03f), v3(0.04f, 0.03f, 0.05f), 6, 4, gold);
+	{
+		// Schwertscheide links an der Huefte: flaches Leder mit Metallbeschlaegen
+		V3 mouth = v3(0.185f, 0.06f, 0.07f), d = v3norm(v3(0.07f, -0.62f, -0.78f));
+		V3 xa = v3norm(v3cross(v3(0, 0, 1), d)), ya = v3cross(d, xa);
+		M4 b = { { xa.x, ya.x, d.x, mouth.x, xa.y, ya.y, d.y, mouth.y, xa.z, ya.z, d.z, mouth.z, 0, 0, 0, 1 } };
+		s_sheathM = b;
+		Mesh t; mesh_init(&t);
+		g_meshTile = TX_WHITE;
+		mesh_box(&t, v3(-0.03f, -0.058f, 0.0f), v3(0.03f, 0.058f, 0.98f), leatherD);
+		mesh_box(&t, v3(-0.036f, -0.064f, -0.03f), v3(0.036f, 0.064f, 0.05f), gold);
+		mesh_box(&t, v3(-0.034f, -0.05f, 0.94f), v3(0.034f, 0.05f, 1.04f), gold);
+		mesh_box(&t, v3(-0.033f, -0.062f, 0.4f), v3(0.033f, 0.062f, 0.44f), leather);
+		mesh_append(m, &t, &b, 0xFFFFFF);
+		mesh_free(&t);
+	}
 	mesh_ellipsoid(m, v3(-0.17f, -0.01f, 0.03f), v3(0.04f, 0.05f, 0.05f), 8, 5, leather);
 	mesh_ellipsoid(m, v3(-0.175f, 0.025f, 0.035f), v3(0.042f, 0.015f, 0.052f), 8, 3, leatherD);
 	// Oberkoerper
@@ -326,6 +339,7 @@ static void buildHero(void) {
 	strap(m, tp, 8, 0.72f, -0.13f, 0.42f, 0.14f, 0.03f, 1, 0.017f, leather);
 	mesh_ellipsoid(m, v3(-0.005f, 0.235f, 0.152f), v3(0.028f, 0.03f, 0.012f), 8, 4, gold);
 	mesh_ellipsoid(m, v3(0, 0.22f, -0.15f), v3(0.07f, 0.09f, 0.022f), 8, 4, leatherD);
+	{ M4 t = m4translate(0, 0.24f, -0.19f), r = m4rotY(PI), r2 = m4rotX(-0.12f); s_backM = m4mul3(&t, &r, &r2); }
 	// Kopf und Haar
 	face(&h->head.m, s, skin, 0x3A6CC0, 0x5A3418, 1);
 	hairSemiLong(&h->hair.m, s, hair, h->hairY);
@@ -875,7 +889,14 @@ void hum_draw(int model, const Pose* ps, V3 pos, float yaw, float scale, unsigne
 		const Part* wpPart = &h->weapon;
 		V3 wTip = h->tip;
 		if (model == HM_HERO) { int sw = g_heroSword & 3; wpPart = &s_heroSw[lod][sw]; wTip = s_heroTip[sw]; }
-		if (side && !ps->hideWeapon && wpPart->m.n) {
+		if (side && model == HM_HERO && ps->stowed) {
+			// Schwert steckt in der Scheide
+			M4 off = m4translate(0, 0, -0.07f);
+			M4 wm = m4mul3(&pel, &s_sheathM, &off);
+			drawP(wpPart, &wm, tint, alpha, g_heroSword == 3 ? 0xFFA050 : 0xFFFFFF);
+			if (tip) *tip = m4point(&hand, v3(0, 0, 0));
+			if (base) *base = *tip;
+		} else if (side && !ps->hideWeapon && wpPart->m.n) {
 			M4 wr = rotYXZ(0, ps->wpn, ps->wpnRoll);
 			M4 wm = m4mul(&hand, &wr);
 			drawP(wpPart, &wm, tint, alpha, model == HM_HERO ? (g_heroSword == 3 ? 0xFFA050 : 0xFFFFFF) : glow);
@@ -883,11 +904,15 @@ void hum_draw(int model, const Pose* ps, V3 pos, float yaw, float scale, unsigne
 			if (base) *base = m4point(&wm, h->base);
 		} else if (side && tip) { *tip = m4point(&hand, v3(0, 0, 0)); if (base) *base = *tip; }
 		if (!side) {
+			if (h->shieldOn && model == HM_HERO && ps->stowed) {
+				M4 sm = m4mul(&chest, &s_backM);
+				drawP(&s_heroSh[lod][g_heroShield & 3], &sm, tint, alpha, glow);
+			}
 			if (ps->bowL && h->bow.m.n) {
 				M4 br = m4rotX(ps->shd);
 				M4 bm = m4mul(&hand, &br);
 				drawP(&h->bow, &bm, tint, alpha, glow);
-			} else if (h->shieldOn) {
+			} else if (h->shieldOn && !(model == HM_HERO && ps->stowed)) {
 				M4 sr2 = m4rotX(ps->shd);
 				M4 st2 = m4translate(0, 0.1f * (model == HM_KNIGHT ? 1.25f : 1), 0.045f);
 				M4 sm = m4mul3(&hand, &sr2, &st2);
