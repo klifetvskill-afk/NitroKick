@@ -1,4 +1,4 @@
-// UMBRA - Schatten von Veyra: 3D-Action-Adventure fuer den (New) Nintendo 3DS / 2DS
+// UMBRA - Schatten von Veyra (New Nintendo 3DS / 2DS)
 #include <3ds.h>
 #include <citro3d.h>
 #include <citro2d.h>
@@ -736,7 +736,6 @@ int main(int argc, char** argv) {
 			float wob = sinf(s_time * 0.8f) * 2;
 			textShadow(200, 60 + wob, 1.9f, RGBA(230, 220, 240, 255), C2D_AlignCenter, "UMBRA");
 			text(200, 112 + wob, 0.6f, RGBA(200, 170, 120, 255), C2D_AlignCenter, "Schatten von Veyra");
-			text(200, 214, 0.42f, DIM, C2D_AlignCenter, "Ein Action-Adventure in der ewigen Dämmerung");
 		} else if (s_app == APP_INTRO) {
 			rect(0, 0, 400, 240, RGBA(0, 0, 0, 200));
 			if (s_page < g_introN) {

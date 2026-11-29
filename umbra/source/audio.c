@@ -88,51 +88,98 @@ static void gen(int id, float dur) {
 
 
 // ------------------------------------------------------------ Stimme (Formant-Synthese)
-// Kaels Schreie: Stimmbandimpulse durch drei Resonatoren (Vokal-Formanten), dazu Hauch ('h')
-typedef struct { float y1, y2, a1, a2, b0; } Reso;
-static void resoSet(Reso* r, float f, float bw) {
-	float rr = expf(-3.14159f * bw / RATE);
-	r->a1 = -2 * rr * cosf(2 * 3.14159f * f / RATE); r->a2 = rr * rr; r->b0 = (1 - rr * rr) * 0.6f;
+// Kaels Schreie: Kaskaden-Formantsynthese nach Klatt. Quelle ist der abgeleitete Luftstrom der
+// Stimmlippen (KLGLOTT-Impuls mit hartem Schluss) mit Jitter, Shimmer und Knarren, dazu ein
+// pulssynchroner Hauch. Jeder Schrei ist eine Folge von Stuetzpunkten (Tonhoehe, Formanten,
+// Stimme, Hauch), danach etwas Pressung und ein kleiner Raum.
+typedef struct { float a, b, c, y1, y2; } Rz;
+static void rzSet(Rz* r, float f, float bw) {
+	float e = expf(-3.14159f * bw / RATE);
+	r->c = -e * e; r->b = 2 * e * cosf(6.28318f * f / RATE); r->a = 1 - r->b - r->c;
 }
-static float resoRun(Reso* r, float x) { float y = r->b0 * x - r->a1 * r->y1 - r->a2 * r->y2; r->y2 = r->y1; r->y1 = y; return y; }
+static inline float rzRun(Rz* r, float x) { float y = r->a * x + r->b * r->y1 + r->c * r->y2; r->y2 = r->y1; r->y1 = y; return y; }
 
-typedef struct { float dur, f0a, f0b, f0c; float F1a, F2a, F1b, F2b; float hT, breath, creak, endCut; } VoiceDef;
+// Stuetzpunkt: Zeit (s), Grundton (Hz), Formanten F1-F3 (Hz), Stimme, Hauch, Knarren (0..1)
+typedef struct { float t, f0, F1, F2, F3, av, ah, cr; } VKey;
+// oq: Oeffnungsanteil (klein = gepresst, hell), tilt: Daempfung der Obertoene, jit/shim: Unruhe
+typedef struct { const VKey* k; int nk; float oq, tilt, jit, shim, drive; } VoiceDef;
+
+#define VOICE_TAIL 0.14f
+static float s_comb[1400];
 
 static void genVoice(int id, const VoiceDef* d) {
-	int n = (int)(RATE * d->dur);
+	int nv = (int)(RATE * d->k[d->nk - 1].t), n = nv + (int)(RATE * VOICE_TAIL);
 	s16* b = (s16*)linearAlloc(n * sizeof(s16));
 	if (!b) return;
-	s_buf[id] = b; s_len[id] = n;
-	Reso r1 = { 0 }, r2 = { 0 }, r3 = { 0 };
-	float ph = 0, lp = 0, peak = 1e-6f, gPrev = 0;
 	float* tmp = (float*)malloc(n * sizeof(float));
-	if (!tmp) return;
+	if (!tmp) { linearFree(b); return; }
+	s_buf[id] = b; s_len[id] = n;
+	Rz r[5]; memset(r, 0, sizeof(r));
+	rzSet(&r[3], 3550, 250); rzSet(&r[4], 4400, 320);
+	float ph = 0, fm = 1, amp = 1, drift = 0, tl = 0, nPrev = 0, hx = 0, he = 0, hy = 0, peak = 1e-6f;
+	int odd = 0, ki = 0;
 	for (int i = 0; i < n; i++) {
-		float k = (float)i / n, t = (float)i / RATE;
-		// Tonhoehenverlauf (drei Punkte) mit leichtem Vibrato
-		float f0 = k < 0.4f ? d->f0a + (d->f0b - d->f0a) * (k / 0.4f) : d->f0b + (d->f0c - d->f0b) * ((k - 0.4f) / 0.6f);
-		f0 *= 1 + 0.015f * sinf(t * 38) + d->creak * 0.05f * noise();
-		float F1 = d->F1a + (d->F1b - d->F1a) * k, F2 = d->F2a + (d->F2b - d->F2a) * k;
-		if ((i & 15) == 0) { resoSet(&r1, F1, 90); resoSet(&r2, F2, 120); resoSet(&r3, 2700, 180); }
-		ph += f0 / RATE;
-		float fr = ph - floorf(ph);
-		// Rosenberg-Impuls (Luftstrom), Anregung = Ableitung -> obertonreich wie eine echte Stimme
-		float flow = fr < 0.45f ? 0.5f * (1 - cosf(3.14159f * fr / 0.45f)) : (fr < 0.62f ? cosf(3.14159f * (fr - 0.45f) / 0.34f) : 0);
-		float glott = (flow - gPrev) * 18; gPrev = flow;
-		float nz = noise();
-		lp += (nz - lp) * 0.6f;
-		// 'h'-Anlaut: nur Hauch, dann Stimme
-		float hv = t < d->hT ? 1 - t / d->hT : 0;
-		float src = glott * (1 - hv) + lp * (hv * 1.2f + d->breath);
-		float v = resoRun(&r1, src) * 1.0f + resoRun(&r2, src) * 0.8f + resoRun(&r3, src) * 0.35f;
-		// Huellkurve: schneller Einsatz, Halten, Abklingen (endCut: hartes Ende)
-		float env = fminf(1, t / 0.015f) * (k < d->endCut ? 1 : expf(-(k - d->endCut) * 14));
-		v *= env;
-		tmp[i] = v;
-		if (fabsf(v) > peak) peak = fabsf(v);
+		float v = 0;
+		if (i < nv) {
+			float t = (float)i / RATE;
+			while (ki < d->nk - 2 && t >= d->k[ki + 1].t) ki++;
+			const VKey* A = &d->k[ki]; const VKey* B = &d->k[ki + 1];
+			float u = (t - A->t) / (B->t - A->t); u = u < 0 ? 0 : (u > 1 ? 1 : u);
+			u = u * u * (3 - 2 * u);
+#define VL(f) (A->f + (B->f - A->f) * u)
+			float f0 = VL(f0), av = VL(av), ah = VL(ah), cr = VL(cr);
+			if ((i & 7) == 0) { rzSet(&r[0], VL(F1), 95 + ah * 80); rzSet(&r[1], VL(F2), 100); rzSet(&r[2], VL(F3), 160); }
+#undef VL
+			// neue Periode: Jitter und Drift der Tonhoehe, Shimmer, beim Knarren jede zweite Periode laenger und leiser
+			ph += f0 * fm / RATE;
+			if (ph >= 1) {
+				ph -= 1; odd ^= 1;
+				drift += noise() * 0.006f - drift * 0.15f;
+				fm = 1 + d->jit * noise() + drift - (odd ? cr * 0.4f : 0);
+				amp = 1 + d->shim * noise() - (odd ? cr * 0.55f : 0);
+			}
+			// laut = gepresst: kuerzere Oeffnung, hellerer Klang
+			float oq = d->oq + (1 - av) * 0.18f;
+			float p = ph / oq, g = p < 1 ? 2 * p - 3 * p * p : 0;
+			float tc = d->tilt * (1.3f - 0.55f * av); if (tc > 0.93f) tc = 0.93f;
+			tl += (g - tl) * (1 - tc);
+			// Hauch: leicht aufgehelltes Rauschen, waehrend der Stimme im Takt der Oeffnung
+			float nz = noise(), asp = nz - nPrev * 0.7f; nPrev = nz;
+			float gate = av > 0.05f ? (p < 1 ? 1.0f : 0.3f) : 1.0f;
+			v = av * amp * tl + ah * asp * gate * 1.2f;
+			for (int j = 0; j < 5; j++) v = rzRun(&r[j], v);
+		}
+		// Hoehen leicht anheben (ein Schrei ist hell), Gleichanteil und Rumpeln unter 70 Hz entfernen
+		float e = v - 0.5f * hx;
+		hy = e - he + 0.98f * hy; hx = v; he = e;
+		tmp[i] = hy;
+		if (fabsf(hy) > peak) peak = fabsf(hy);
 	}
-	// auf feste Lautstaerke normieren (ohne Uebersteuern)
-	for (int i = 0; i < n; i++) b[i] = (s16)(tmp[i] / peak * 22000);
+	// Pressung (weiche Saettigung), dann kleiner Raum: fruehe Reflexionen und kurzer Nachhall
+	float dn = tanhf(d->drive);
+	for (int i = 0; i < n; i++) tmp[i] = tanhf(tmp[i] / peak * d->drive) / dn;
+	static const int tapD[4] = { 287, 509, 773, 1103 };
+	static const float tapG[4] = { 0.15f, 0.10f, 0.07f, 0.05f };
+	for (int i = n - 1; i >= 0; i--) {
+		float w = 0;
+		for (int j = 0; j < 4; j++) if (i >= tapD[j]) w += tmp[i - tapD[j]] * tapG[j];
+		tmp[i] += w;
+	}
+	memset(s_comb, 0, sizeof(s_comb));
+	float clp = 0; peak = 1e-6f;
+	for (int i = 0, cp = 0; i < n; i++) {
+		float o = s_comb[cp];
+		clp += (o - clp) * 0.45f;
+		s_comb[cp] = tmp[i] + clp * 0.42f;
+		cp = (cp + 1) % 1301;
+		tmp[i] += clp * 0.14f;
+		if (fabsf(tmp[i]) > peak) peak = fabsf(tmp[i]);
+	}
+	// sanft ausblenden und auf feste Lautstaerke bringen
+	for (int i = 0; i < n; i++) {
+		float f = i > n - 400 ? (n - i) / 400.0f : 1;
+		b[i] = (s16)(tmp[i] / peak * f * 23000);
+	}
 	free(tmp);
 	DSP_FlushDataCache(b, n * sizeof(s16));
 }
@@ -285,17 +332,59 @@ void audio_init(void) {
 	static const float dur[SFX_COUNT] = { 0.18f, 0.18f, 0.25f, 0.6f, 0.3f, 0.35f, 1.2f, 0.5f, 0.6f, 1.3f, 0.8f,
 		0.45f, 0.3f, 0.12f, 0.6f, 0.9f, 0.35f, 0.5f, 1.4f, 0.2f, 0.05f, 1.2f, 0.6f, 1.2f, 0.35f, 0.08f };
 	for (int i = 0; i < SFX_V_ATK1; i++) gen(i, dur[i]);
-	//                         dur   f0a  f0b  f0c   F1a  F2a  F1b  F2b   hT    breath creak endCut
+	// Kaels Schreie (Stimme eines Jugendlichen im Stimmbruch, kraftvoll statt hoch)
+	//                 t      f0   F1   F2    F3    av    ah    cr
+	static const VKey kAtk1[] = { // "Hah!"
+		{ 0.000f, 205, 760, 1280, 2600, 0.00f, 0.00f, 0 }, { 0.018f, 208, 760, 1280, 2600, 0.00f, 0.60f, 0 },
+		{ 0.050f, 222, 800, 1300, 2600, 0.90f, 0.25f, 0 }, { 0.085f, 248, 840, 1320, 2620, 1.00f, 0.15f, 0 },
+		{ 0.150f, 236, 820, 1300, 2600, 0.90f, 0.15f, 0 }, { 0.205f, 196, 720, 1270, 2580, 0.30f, 0.28f, 0.3f },
+		{ 0.250f, 172, 660, 1250, 2550, 0.00f, 0.00f, 0.5f } };
+	static const VKey kAtk2[] = { // "Heh!"
+		{ 0.000f, 220, 480, 1950, 2700, 0.00f, 0.00f, 0 }, { 0.015f, 222, 480, 1950, 2700, 0.00f, 0.55f, 0 },
+		{ 0.042f, 236, 560, 1900, 2680, 0.90f, 0.22f, 0 }, { 0.072f, 262, 640, 1820, 2650, 1.00f, 0.14f, 0 },
+		{ 0.130f, 248, 620, 1780, 2640, 0.85f, 0.15f, 0 }, { 0.170f, 208, 560, 1720, 2600, 0.28f, 0.25f, 0.3f },
+		{ 0.210f, 182, 520, 1680, 2600, 0.00f, 0.00f, 0.5f } };
+	static const VKey kAtk3[] = { // "Hyaah!" (Kombo-Ende)
+		{ 0.000f, 225, 320, 2250, 2950, 0.00f, 0.00f, 0 }, { 0.018f, 228, 320, 2250, 2950, 0.00f, 0.55f, 0 },
+		{ 0.045f, 245, 340, 2200, 2900, 0.75f, 0.20f, 0 }, { 0.095f, 282, 820, 1420, 2650, 1.00f, 0.15f, 0 },
+		{ 0.190f, 290, 850, 1350, 2620, 1.00f, 0.15f, 0 }, { 0.265f, 236, 760, 1300, 2600, 0.45f, 0.25f, 0.2f },
+		{ 0.330f, 182, 660, 1260, 2560, 0.00f, 0.00f, 0.5f } };
+	static const VKey kSpin[] = { // "Hyaaaah!" (Wirbelschlag)
+		{ 0.000f, 215, 320, 2250, 2950, 0.00f, 0.00f, 0 }, { 0.022f, 218, 320, 2250, 2950, 0.00f, 0.55f, 0 },
+		{ 0.055f, 236, 340, 2200, 2900, 0.75f, 0.20f, 0 }, { 0.120f, 272, 800, 1450, 2650, 1.00f, 0.15f, 0 },
+		{ 0.320f, 312, 860, 1350, 2620, 1.00f, 0.16f, 0 }, { 0.460f, 300, 850, 1330, 2620, 0.95f, 0.16f, 0 },
+		{ 0.570f, 244, 770, 1300, 2600, 0.42f, 0.26f, 0.2f }, { 0.660f, 186, 660, 1250, 2560, 0.00f, 0.00f, 0.5f } };
+	static const VKey kHeavy[] = { // "Hhn-RAAH!" (schwerer Schlag: gepresster Anlauf, dann Ausbruch)
+		{ 0.000f, 150, 600, 1250, 2600, 0.00f, 0.00f, 0 }, { 0.022f, 152, 600, 1250, 2600, 0.00f, 0.65f, 0 },
+		{ 0.065f, 165, 640, 1250, 2600, 0.55f, 0.30f, 0.65f }, { 0.130f, 238, 830, 1300, 2600, 1.00f, 0.20f, 0.1f },
+		{ 0.300f, 266, 860, 1320, 2600, 1.00f, 0.18f, 0 }, { 0.400f, 220, 770, 1280, 2580, 0.45f, 0.26f, 0.25f },
+		{ 0.480f, 170, 660, 1250, 2550, 0.00f, 0.00f, 0.55f } };
+	static const VKey kRoll[] = { // "Hup!" (kurzer Atemstoss mit Lippenschluss)
+		{ 0.000f, 190, 600, 1250, 2600, 0.00f, 0.00f, 0 }, { 0.012f, 192, 600, 1250, 2600, 0.00f, 0.50f, 0 },
+		{ 0.034f, 205, 650, 1250, 2600, 0.85f, 0.20f, 0 }, { 0.078f, 212, 630, 1200, 2550, 0.90f, 0.15f, 0 },
+		{ 0.106f, 196, 340, 900, 2400, 0.35f, 0.05f, 0 }, { 0.122f, 190, 280, 850, 2400, 0.00f, 0.00f, 0 },
+		{ 0.132f, 190, 600, 1200, 2500, 0.00f, 0.30f, 0 }, { 0.160f, 190, 600, 1200, 2500, 0.00f, 0.00f, 0 } };
+	static const VKey kHurt[] = { // "Agh!" (harter Einsatz ohne h, fallend, knarrendes Ende)
+		{ 0.000f, 285, 650, 1250, 2600, 0.00f, 0.00f, 0 }, { 0.008f, 292, 700, 1250, 2600, 1.00f, 0.28f, 0 },
+		{ 0.060f, 280, 730, 1250, 2600, 1.00f, 0.22f, 0 }, { 0.160f, 218, 680, 1200, 2550, 0.70f, 0.28f, 0.3f },
+		{ 0.255f, 160, 600, 1150, 2500, 0.30f, 0.22f, 0.7f }, { 0.340f, 132, 550, 1100, 2500, 0.00f, 0.00f, 0.8f } };
+	static const VKey kDie[] = { // langgezogener, brechender Schrei
+		{ 0.000f, 270, 700, 1250, 2600, 0.00f, 0.00f, 0 }, { 0.015f, 280, 720, 1250, 2600, 0.90f, 0.30f, 0 },
+		{ 0.120f, 300, 800, 1300, 2600, 1.00f, 0.25f, 0 }, { 0.400f, 245, 760, 1250, 2600, 0.80f, 0.30f, 0.1f },
+		{ 0.700f, 180, 650, 1150, 2550, 0.45f, 0.35f, 0.4f }, { 0.950f, 132, 560, 1100, 2500, 0.15f, 0.25f, 0.8f },
+		{ 1.100f, 115, 500, 1050, 2500, 0.00f, 0.00f, 0.9f } };
+#define VK(a) a, (int)(sizeof(a) / sizeof(a[0]))
 	static const VoiceDef V[8] = {
-		{ 0.24f, 300, 285, 230, 780, 1250, 700, 1150, 0.035f, 0.08f, 0.1f, 0.55f },  // "Hah!"
-		{ 0.22f, 320, 330, 260, 520, 1900, 760, 1300, 0.03f, 0.08f, 0.1f, 0.6f },   // "Hyeh!"
-		{ 0.3f, 290, 340, 250, 650, 1150, 800, 1250, 0.04f, 0.1f, 0.15f, 0.5f },    // "Haa-ah!"
-		{ 0.62f, 320, 400, 290, 380, 2250, 820, 1250, 0.04f, 0.08f, 0.1f, 0.65f },  // "Hyaaah!" (Wirbel)
-		{ 0.45f, 260, 330, 230, 700, 1200, 820, 1300, 0.06f, 0.1f, 0.2f, 0.6f },    // "Hhaaa!" (schwer)
-		{ 0.13f, 290, 280, 250, 450, 950, 400, 900, 0.03f, 0.1f, 0.05f, 0.5f },     // "Hup"
-		{ 0.32f, 250, 210, 165, 760, 1200, 600, 1000, 0.01f, 0.2f, 0.5f, 0.4f },    // "Agh!"
-		{ 1.0f, 270, 230, 140, 760, 1250, 600, 950, 0.02f, 0.18f, 0.4f, 0.35f },    // Fall
+		{ VK(kAtk1), 0.46f, 0.20f, 0.014f, 0.07f, 1.6f },
+		{ VK(kAtk2), 0.46f, 0.20f, 0.014f, 0.07f, 1.6f },
+		{ VK(kAtk3), 0.44f, 0.16f, 0.016f, 0.08f, 1.9f },
+		{ VK(kSpin), 0.44f, 0.16f, 0.016f, 0.08f, 1.9f },
+		{ VK(kHeavy), 0.43f, 0.14f, 0.018f, 0.09f, 2.2f },
+		{ VK(kRoll), 0.52f, 0.35f, 0.012f, 0.06f, 1.3f },
+		{ VK(kHurt), 0.50f, 0.20f, 0.022f, 0.11f, 1.8f },
+		{ VK(kDie), 0.58f, 0.30f, 0.022f, 0.11f, 1.5f },
 	};
+#undef VK
 	for (int i = 0; i < 8; i++) genVoice(SFX_V_ATK1 + i, &V[i]);
 	genLumi(SFX_LUMI, 0.55f, 0);
 	genLumi(SFX_LUMI_TALK, 0.3f, 1);
@@ -323,6 +412,11 @@ void audio_play(int id, float vol) {
 	float mix[12] = { 0 };
 	mix[0] = mix[1] = vol;
 	ndspChnSetMix(ch, mix);
+	// Kaels Schreie klingen nie zweimal gleich: Tonhoehe um ein paar Prozent streuen
+	static unsigned vr = 777;
+	float rate = RATE;
+	if (id >= SFX_V_ATK1 && id <= SFX_V_DIE) { vr = vr * 1664525u + 1013904223u; rate *= 0.955f + 0.09f * ((vr >> 16) & 1023) / 1023.0f; }
+	ndspChnSetRate(ch, rate);
 	memset(&s_wave[ch], 0, sizeof(ndspWaveBuf));
 	s_wave[ch].data_vaddr = s_buf[id];
 	s_wave[ch].nsamples = s_len[id];
