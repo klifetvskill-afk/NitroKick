@@ -11,7 +11,8 @@ static int s_objHitDone;
 
 static const SwordDef* sword(void) { return &g_swords[g.sv.curSword < NUM_SWORDS ? g.sv.curSword : 0]; }
 static const ShieldDef* shield(void) { return &g_shields[g.sv.curShield < NUM_SHIELDS ? g.sv.curShield : 0]; }
-float player_damage_out(void) { return (16 + g.sv.str * 3.2f) * sword()->dmg; }
+float player_damage_out(void) { return (16 + g.sv.str * 3.2f) * sword()->dmg * (game_skill(SK_SHARP) ? 1.1f : 1.0f); }
+static float spinCharge(void) { return game_skill(SK_QUICKSPIN) ? 0.26f : 0.42f; }
 
 static const float W_UP[3] = { 0.15f, 0.13f, 0.2f }, W_ACT[3] = { 0.12f, 0.12f, 0.15f }, W_TOT[3] = { 0.5f, 0.48f, 0.66f };
 
@@ -31,7 +32,7 @@ int player_damage(float dmg, V3 from, int unblockable, float knock) {
 		return 2;
 	}
 	if (front && p->blocking && p->st == PS_MOVE) {
-		float cost = dmg * (unblockable ? 1.45f : 1.0f) * shield()->blockCost;
+		float cost = dmg * (unblockable ? 1.45f : 1.0f) * shield()->blockCost * (game_skill(SK_GUARD) ? 0.8f : 1.0f);
 		if (p->sta >= cost) {
 			p->sta -= cost; p->staDelay = 0.6f;
 			if (unblockable) p->hp -= dmg * 0.3f;
@@ -49,6 +50,12 @@ int player_damage(float dmg, V3 from, int unblockable, float knock) {
 	}
 	p->hp -= dmg;
 	p->flash = 0.25f;
+	if (p->hp <= 0 && game_skill(SK_LASTWILL) && !p->lastWillUsed) {
+		p->hp = 1; p->lastWillUsed = 1; p->iframe = 1.2f;
+		fx_flash(v3add(p->p, v3(0, 1.0f, 0)), 2.5f, 0xFFF0C0);
+		fx_ring(v3add(p->p, v3(0, 0.1f, 0)), 3.0f, 0xFFE0A0);
+		lumi_say("Kael! Nicht aufgeben ... ich halte dich!");
+	}
 	g.cam.shake = fmaxf(g.cam.shake, 0.25f + dmg / 120);
 	g.hitstop = 0.06f;
 	V3 away = v3norm(v3(p->p.x - from.x, 0, p->p.z - from.z));
@@ -143,7 +150,7 @@ static void swingHits(float reach, float cone, float dmg, float poiseDmg) {
 
 static void startAttack(int combo) {
 	Player* p = &g.pl;
-	p->st = PS_ATK; p->t = 0; p->combo = combo; p->buffered = 0;
+	p->st = PS_ATK; p->t = 0; p->combo = combo; p->buffered = 0; p->rollAtk = 0;
 	p->sta -= 14; p->staDelay = 0.55f;
 	// Kampfschrei (nicht bei jedem Hieb, sonst nervt es)
 	{ static unsigned r = 7; r = r * 1103515245u + 12345u; int k = (r >> 16) % 10;
@@ -160,7 +167,7 @@ static void startRoll(V3 dir) {
 	p->kv = v3(0, 0, 0);
 	p->aimYaw = atan2f(dir.x, dir.z); // Rollrichtung
 	p->yaw = p->aimYaw;
-	p->sta -= 18; p->staDelay = 0.55f;
+	p->sta -= game_skill(SK_DODGE) ? 12 : 18; p->staDelay = 0.55f;
 	audio_play(SFX_ROLL, 0.6f);
 	{ static int k; if ((++k & 1) == 0) audio_play(SFX_V_ROLL, 0.6f); }
 }
@@ -268,7 +275,7 @@ void player_update(float dt, const Input* in) {
 
 	// Ausdauer
 	int busy = p->st == PS_ATK || p->st == PS_ROLL || p->st == PS_SPIN || p->st == PS_HEAVY || p->st == PS_CHARGE;
-	if (p->staDelay <= 0 && !busy && !p->sprint) p->sta = fminf(maxSta, p->sta + (p->blocking ? 18 : 55) * dt);
+	if (p->staDelay <= 0 && !busy && !p->sprint) p->sta = fminf(maxSta, p->sta + (p->blocking ? 18 : 55) * (game_skill(SK_BREATH) ? 1.25f : 1.0f) * dt);
 	if (p->sta < -20) p->sta = -20;
 
 	// Bewegungsrichtung relativ zur Kamera
@@ -304,13 +311,22 @@ void player_update(float dt, const Input* in) {
 		}
 	}
 
+	if (game_skill(SK_REGEN) && p->st == PS_MOVE && p->hp > 0 && p->hp < game_max_hp()) {
+		int foe = 0;
+		for (int i = 0; i < g.nact && !foe; i++) { Actor* a = &g.act[i]; if (a->alive && a->type != A_NPC && a->aware && distXZ(a->p, p->p) < 15) foe = 1; }
+		if (!foe) {
+			p->hp = fminf(game_max_hp(), p->hp + 2.5f * dt);
+			p->regenT += dt;
+			if (p->regenT > 0.3f) { p->regenT = 0; fx_part(v3add(p->p, v3(frs2() * 0.4f, 0.6f + frs2() * 0.3f, frs2() * 0.4f)), v3(0, 0.8f, 0), 0x80FFC0, 0.07f, 0.8f, 1, -0.2f); }
+		}
+	}
 	V3 vel = v3(0, 0, 0);
 	p->sprint = 0;
 	if (p->st != PS_MOVE) p->blocking = 0;
 	switch (p->st) {
 	case PS_MOVE: {
 		p->blocking = (in->held & IN_R) != 0;
-		if (in->down & IN_R) p->parryT = shield()->parry;
+		if (in->down & IN_R) p->parryT = shield()->parry + (game_skill(SK_PARRY) ? 0.08f : 0);
 		if (p->sta <= 0) s_sprintOK = 0;
 		if (p->sta > game_max_sta() * 0.3f || !(in->held & IN_A)) s_sprintOK = 1;
 		int canSprint = s_aHeld >= 0.25f && !s_aUsed && mag > 0.3f && p->sta > 0 && s_sprintOK && !p->blocking;
@@ -346,11 +362,11 @@ void player_update(float dt, const Input* in) {
 		float T = 0.58f;
 		V3 d = v3(sinf(p->aimYaw), 0, cosf(p->aimYaw));
 		vel = v3scale(d, p->t < 0.4f ? 7.4f : 2.4f);
-		p->iframe = (p->t > 0.03f && p->t < 0.4f) ? 0.02f : p->iframe;
+		p->iframe = (p->t > 0.03f && p->t < (game_skill(SK_DODGE) ? 0.47f : 0.4f)) ? 0.02f : p->iframe;
 		if (in->down & IN_B) p->buffered = 1;
 		if (p->t >= T) {
 			p->st = PS_MOVE; p->t = 0;
-			if (p->buffered && p->sta > 0) startAttack(0);
+			if (p->buffered && p->sta > 0) { startAttack(0); p->rollAtk = game_skill(SK_ROLLATK); }
 		}
 	} break;
 	case PS_ATK: {
@@ -358,11 +374,11 @@ void player_update(float dt, const Input* in) {
 		float w = W_UP[c], a = W_ACT[c], T = W_TOT[c];
 		if (p->lock >= 0 && p->t < w) p->yaw = turnTo(p->yaw, yawTo(p->p, g.act[p->lock].p), dt * 14);
 		else if (p->t < w && mag > 0.2f) p->yaw = turnTo(p->yaw, atan2f(mv.x, mv.z), dt * 10);
-		if (p->t < w + a) vel = v3scale(v3(sinf(p->yaw), 0, cosf(p->yaw)), c == 2 ? 3.4f : 2.4f);
+		if (p->t < w + a) vel = v3scale(v3(sinf(p->yaw), 0, cosf(p->yaw)), p->rollAtk ? 6.5f : (c == 2 ? 3.4f : 2.4f));
 		if (p->t - tdt < w && p->t >= w) { p->hitId++; s_objHitDone = 0; audio_play(SFX_SWING, 0.6f); }
 		if (c == 0 && p->t > 0.13f && p->t < w && (in->held & IN_B) && p->t - tdt <= 0.13f) { p->st = PS_CHARGE; p->t = 0; break; }
 		if (p->t >= w && p->t < w + a) {
-			float dmg = player_damage_out() * (c == 2 ? 1.3f : 1.0f);
+			float dmg = player_damage_out() * (c == 2 ? 1.3f : 1.0f) * (p->rollAtk ? 1.6f : 1.0f);
 			swingHits(2.0f, 1.25f, dmg, c == 2 ? 22 : 15);
 		}
 		if ((in->down & IN_B) && p->t > 0.12f) p->buffered = 1;
@@ -372,9 +388,16 @@ void player_update(float dt, const Input* in) {
 	} break;
 	case PS_CHARGE: {
 		p->charge = p->t;
-		if (p->t > 0.45f && ((int)(p->t * 20) & 1)) fx_part(p->tip, v3(0, 0.5f, 0), 0xA0D0FF, 0.15f, 0.3f, 1, 0);
+		if (p->t > spinCharge() + 0.03f && ((int)(p->t * 20) & 1)) fx_part(p->tip, v3(0, 0.5f, 0), 0xA0D0FF, 0.15f, 0.3f, 1, 0);
 		if (!(in->held & IN_B) || p->t > 1.4f) {
-			if (p->t >= 0.42f) { p->st = PS_SPIN; p->t = 0; p->sta -= 22; p->staDelay = 0.8f; p->hitId++; s_objHitDone = 0; audio_play(SFX_HEAVY, 0.8f); audio_play(SFX_V_SPIN, 0.9f); }
+			if (p->t >= spinCharge()) {
+				p->st = PS_SPIN; p->t = 0; p->sta -= 22; p->staDelay = 0.8f; p->hitId++; s_objHitDone = 0; audio_play(SFX_HEAVY, 0.8f); audio_play(SFX_V_SPIN, 0.9f);
+				if (game_skill(SK_BEAM) && p->hp >= game_max_hp() - 0.5f) {
+					V3 f = v3(sinf(p->yaw), 0, cosf(p->yaw));
+					proj_spawn(PR_BEAM, v3add(v3mad(p->p, f, 0.8f), v3(0, 1.0f, 0)), v3scale(f, 18), player_damage_out() * 1.2f, 0);
+					audio_play(SFX_MAGIC, 0.8f);
+				}
+			}
 			else { p->st = PS_ATK; p->combo = 0; p->t = W_UP[0] - 0.01f; }
 		}
 		if (mag > 0.1f) { p->yaw = turnTo(p->yaw, atan2f(mv.x, mv.z), dt * 6); vel = v3scale(mv, 1.2f); }
@@ -405,7 +428,7 @@ void player_update(float dt, const Input* in) {
 		vel = v3scale(mv, 1.3f);
 		if (p->t - tdt < 0.6f && p->t >= 0.6f) {
 			g.sv.flasks--;
-			p->hp = fminf(game_max_hp(), p->hp + game_max_hp() * 0.55f);
+			p->hp = fminf(game_max_hp(), p->hp + game_max_hp() * (game_skill(SK_FLASK) ? 0.72f : 0.55f));
 			audio_play(SFX_HEAL, 0.8f);
 			fx_burst(v3add(p->p, v3(0, 1.0f, 0)), 18, 0x60FFB0, 2, 0.15f, 0.8f, 1, -1);
 		}
@@ -428,7 +451,7 @@ void player_update(float dt, const Input* in) {
 				V3 from = v3add(p->p, v3(sinf(p->yaw) * 0.4f, 1.45f, cosf(p->yaw) * 0.4f));
 				V3 dir = aimAssist(from, p->aimYaw, p->aimPitch);
 				float pw = clampf(p->draw / 0.7f, 0.6f, 1);
-				proj_spawn(PR_ARROW, from, v3scale(dir, 34 * pw), 20 + g.sv.str * 1.5f, 0);
+				proj_spawn(PR_ARROW, from, v3scale(dir, 34 * pw), (20 + g.sv.str * 1.5f) * (game_skill(SK_ARROWS) ? 1.3f : 1.0f), 0);
 				g.sv.arrows--;
 				audio_play(SFX_BOW, 0.8f);
 			}
@@ -511,7 +534,7 @@ void player_update(float dt, const Input* in) {
 		if (p->t - tdt < 0.5f && p->t >= 0.5f && a->alive) {
 			p->hitId++;
 			a->hitId = p->hitId;
-			enemy_damage(a, player_damage_out() * 4.2f, 999, p->p, 4);
+			enemy_damage(a, player_damage_out() * 4.2f * (game_skill(SK_RIPOSTE) ? 1.5f : 1.0f), 999, p->p, 4);
 			audio_play(SFX_V_HEAVY, 0.9f);
 			g.hitstop = 0.18f; g.cam.shake = 0.4f;
 			audio_play(SFX_HEAVY, 1.0f);

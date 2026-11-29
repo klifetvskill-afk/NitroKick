@@ -173,7 +173,7 @@ void enemy_damage(Actor* a, float dmg, float poiseDmg, V3 from, int kind) {
 		if (GLUT[a->type]) fx_glut(a->p, GLUT[a->type] > 500 ? 18 : (3 + GLUT[a->type] / 40));
 		audio_play(isBoss(a) ? SFX_ROAR : SFX_EDIE, 1.0f);
 		if (GLUT[a->type]) {
-			g.sv.glut += GLUT[a->type];
+			g.sv.glut += (unsigned)(GLUT[a->type] * (game_skill(SK_GLUT) ? 1.25f : 1.0f));
 			fx_burst(v3add(a->p, v3(0, 1.0f, 0)), 10, 0x40FFA0, 2, 0.12f, 0.7f, 1, -3);
 		}
 		if (isBoss(a) && a->type != A_UMBRA) game_big("Wächter bezwungen");

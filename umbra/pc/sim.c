@@ -213,6 +213,44 @@ int main(void) {
 		CHECK(a->hp < hp0 && hp0 - a->hp < player_damage_out() * 1.6f, "Glutbrecher trifft einmal pro Schlag");
 		a->alive = 0;
 	}
+	// Skilltree
+	{
+		game_new(); skipCut();
+		CHECK(g.sv.skillPts == 0, "Neues Spiel ohne Fähigkeitspunkte");
+		g.sv.glut = 100000; game_level_up(0); game_level_up(2);
+		CHECK(g.sv.skillPts == 2, "Stufenaufstieg gibt Fähigkeitspunkte");
+		CHECK(game_learn_skill(SK_QUICKSPIN) == -1, "Stufe 2 erst nach Stufe 1");
+		float d0 = player_damage_out();
+		CHECK(game_learn_skill(SK_SHARP) == 1 && player_damage_out() > d0 * 1.09f, "Schärfe erhöht den Schaden");
+		CHECK(game_learn_skill(SK_QUICKSPIN) == 1 && g.sv.skillPts == 0, "Schneller Wirbel gelernt, Punkte verbraucht");
+		CHECK(game_learn_skill(SK_GUARD) == 0, "Ohne Punkte kein Lernen");
+		g.sv.skillPts = 30;
+		for (int k = SK_ROLLATK; k <= SK_BEAM; k++) game_learn_skill(k);
+		for (int k = SK_GUARD; k <= SK_LASTWILL; k++) game_learn_skill(k);
+		for (int k = SK_FLASK; k <= SK_REGEN; k++) game_learn_skill(k);
+		CHECK(g.sv.skills == (1u << SK_COUNT) - 1, "Alle Fähigkeiten erlernbar");
+		// Lichtwelle bei vollem Leben
+		placeAt(31, 34, 0); step(5, &none);
+		g.pl.hp = game_max_hp(); g.pl.sta = game_max_sta();
+		{ Input in = none; in.down = IN_B; in.held = IN_B; game_update(1 / 60.0f, &in); in.down = 0; for (int i = 0; i < 40; i++) game_update(1 / 60.0f, &in); }
+		step(5, &none);
+		int beam = 0; for (int i = 0; i < MAX_PROJ; i++) if (g.pr[i].alive && g.pr[i].type == PR_BEAM) beam = 1;
+		CHECK(g.pl.st == PS_SPIN || beam, "Wirbelschlag mit Lichtwelle");
+		CHECK(beam, "Lichtwelle wird abgefeuert");
+		step(90, &none);
+		// Letzter Wille
+		g.pl.hp = 5; g.pl.lastWillUsed = 0; g.pl.iframe = 0; g.pl.st = PS_MOVE;
+		player_damage(999, v3add(g.pl.p, v3(0, 0, 1)), 1, 0);
+		CHECK(g.pl.st != PS_DEAD && g.pl.hp >= 1, "Letzter Wille rettet einmal");
+		g.pl.iframe = 0; step(90, &none); g.pl.iframe = 0; g.pl.st = PS_MOVE;
+		player_damage(999, v3add(g.pl.p, v3(0, 0, 1)), 1, 0);
+		CHECK(g.pl.st == PS_DEAD, "Zweiter tödlicher Treffer zählt");
+		// Lichtgeist heilt ohne Feinde
+		game_new(); skipCut(); g.sv.skills = (1u << SK_COUNT) - 1;
+		killAll(); placeAt(31, 34, 0); g.pl.hp = 10;
+		step(120, &none);
+		CHECK(g.pl.hp > 13, "Lichtgeist heilt langsam");
+	}
 	// Tod und Glut
 	{
 		game_new(); skipCut();

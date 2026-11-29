@@ -370,7 +370,7 @@ static void drawActors(void) {
 		g.plHead = head;
 		if (g.ui == UI_ITEMGET || (p->st == PS_OPEN && p->t > 0.9f)) heldItem(head);
 		fx_sword_trail();
-		if (p->st == PS_CHARGE && p->t > 0.42f) { billboard(p->tip, 0.45f + 0.1f * sinf(g.time * 30), 0xA0D0FF, 0.8f); flush(GM_ADD); }
+		if (p->st == PS_CHARGE && p->t > (game_skill(SK_QUICKSPIN) ? 0.26f : 0.42f)) { billboard(p->tip, 0.45f + 0.1f * sinf(g.time * 30), 0xA0D0FF, 0.8f); flush(GM_ADD); }
 		// Enterhaken-Kette
 		if (p->st == PS_HOOKSHOT || p->st == PS_HOOKFLY) {
 			V3 hand = p->tip;
@@ -537,6 +537,15 @@ static void drawProj(void) {
 			gfx_draw(&g_om[OM_BOMB], &m, fl ? 0xFF8080 : 0xFFFFFF, 1, 1);
 		} break;
 		case PR_ORB: billboard(q->p, 0.45f, 0x80A0FF, 0.9f); break;
+		case PR_BEAM: {
+			// sichelfoermige Lichtwelle quer zur Flugrichtung
+			V3 f = v3norm(q->v), sd = v3(-f.z, 0, f.x);
+			for (int k = -3; k <= 3; k++) {
+				float u = k / 3.0f;
+				billboard(v3add(v3mad(q->p, sd, u * 0.9f), v3scale(f, -(u * u) * 0.35f)), 0.3f - fabsf(u) * 0.12f, 0xB0E0FF, 0.85f);
+			}
+			billboard(q->p, 0.5f, 0xFFFFFF, 0.6f);
+		} break;
 		case PR_FIRE: billboard(q->p, 0.9f, 0xFF8020, 0.9f); billboard(q->p, 0.45f, 0xFFE0A0, 0.9f); break;
 		case PR_WAVE: {
 			billboard(q->p, 0.8f, 0x8040FF, 0.9f);

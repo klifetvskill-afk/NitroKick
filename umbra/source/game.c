@@ -25,6 +25,41 @@ const ShieldDef g_shields[NUM_SHIELDS] = {
 	{ "Spiegelschild", "Poliertes Silber: längeres Zeitfenster für die Parade.", 1800, 1, 0.75f, 0.32f, 1.0f },
 	{ "Turmschild", "Hält fast alles ab, aber du bist beim Blocken langsam.", 3200, 2, 0.42f, 0.16f, 0.6f },
 };
+// ------------------------------------------------------------------ Skilltree
+const char* const g_skillBranch[3] = { "Klinge", "Schild", "Licht" };
+const SkillDef g_skills[SK_COUNT] = {
+	{ "Schärfe", "Alle Schwertangriffe machen 10 % mehr Schaden.", 1 },
+	{ "Schneller Wirbel", "Der Wirbelschlag lädt sich deutlich schneller auf.", 1 },
+	{ "Rollangriff", "Ein Hieb direkt aus der Rolle stürmt vor und trifft 60 % härter.", 2 },
+	{ "Konterkunst", "Konter nach einer Parade machen 50 % mehr Schaden.", 2 },
+	{ "Lichtwelle", "Bei vollem Leben entfesselt der Wirbelschlag eine Welle aus Licht.", 3 },
+	{ "Feste Haltung", "Blocken kostet 20 % weniger Ausdauer.", 1 },
+	{ "Paradegespür", "Das Zeitfenster für die Parade wird länger.", 1 },
+	{ "Ausweichkünstler", "Die Rolle kostet weniger Ausdauer und schützt länger.", 2 },
+	{ "Zweiter Atem", "Ausdauer erholt sich 25 % schneller.", 2 },
+	{ "Letzter Wille", "Einmal pro Rast überstehst du einen tödlichen Treffer.", 3 },
+	{ "Lumis Segen", "Tränenflaschen heilen mehr.", 1 },
+	{ "Köcher", "Pfeile treffen härter, an Schreinen bekommst du mehr Pfeile.", 1 },
+	{ "Sprengmeister", "Größere Explosionen, an Schreinen mehr Bomben.", 2 },
+	{ "Glutfinder", "Besiegte Gegner lassen 25 % mehr Glut zurück.", 2 },
+	{ "Lichtgeist", "Lumi heilt dich langsam, solange kein Feind in der Nähe ist.", 3 },
+};
+int game_skill_state(int sk) {
+	if (game_skill(sk)) return 2;
+	if (sk % 5 != 0 && !game_skill(sk - 1)) return 0;
+	return 1;
+}
+int game_learn_skill(int sk) {
+	if (sk < 0 || sk >= SK_COUNT || game_skill(sk)) return 0;
+	if (game_skill_state(sk) == 0) return -1;
+	if (g.sv.skillPts < g_skills[sk].cost) return 0;
+	g.sv.skillPts -= g_skills[sk].cost;
+	g.sv.skills |= 1u << sk;
+	if (sk == SK_BREATH || sk == SK_GUARD) g.pl.sta = game_max_sta();
+	audio_play(SFX_ITEM, 0.7f);
+	return 1;
+}
+
 int game_seal_count(void) { return (g.sv.seals & 1) + ((g.sv.seals >> 1) & 1) + ((g.sv.seals >> 2) & 1); }
 int game_buy_sword(int i) {
 	if (i < 0 || i >= NUM_SWORDS) return 0;
@@ -61,6 +96,7 @@ void game_level_up(int stat) {
 	int c = game_level_cost();
 	if (g.sv.glut < (unsigned)c) { audio_play(SFX_CLICK, 0.4f); return; }
 	g.sv.glut -= c; g.sv.level++;
+	g.sv.skillPts++;
 	if (stat == 0) g.sv.vit++; else if (stat == 1) g.sv.end++; else g.sv.str++;
 	g.pl.hp = game_max_hp(); g.pl.sta = game_max_sta();
 	audio_play(SFX_ITEM, 0.7f);
@@ -112,7 +148,7 @@ int proj_spawn(int type, V3 p, V3 v, float dmg, int owner) {
 		if (q->alive) continue;
 		memset(q, 0, sizeof(*q));
 		q->alive = 1; q->type = type; q->p = p; q->v = v; q->dmg = dmg; q->owner = owner;
-		q->life = type == PR_BOMB ? 2.2f : (type == PR_HOOK ? 0.6f : 4.0f);
+		q->life = type == PR_BOMB ? 2.2f : (type == PR_HOOK ? 0.6f : (type == PR_BEAM ? 0.9f : 4.0f));
 		return i;
 	}
 	return -1;
@@ -358,8 +394,10 @@ static void respawnEnemies(void) {
 void game_rest(void) {
 	g.pl.hp = game_max_hp(); g.pl.sta = game_max_sta();
 	g.sv.flasks = g.sv.flasksMax;
-	if (game_has(IT_BOW) && g.sv.arrows < 15) g.sv.arrows = 15;
-	if (game_has(IT_BOMB) && g.sv.bombs < 5) g.sv.bombs = 5;
+	int na = game_skill(SK_ARROWS) ? 25 : 15, nb = game_skill(SK_BOMBS) ? 8 : 5;
+	if (game_has(IT_BOW) && g.sv.arrows < na) g.sv.arrows = na;
+	if (game_has(IT_BOMB) && g.sv.bombs < nb) g.sv.bombs = nb;
+	g.pl.lastWillUsed = 0;
 	respawnEnemies();
 	audio_play(SFX_REST, 0.8f);
 }
@@ -625,9 +663,10 @@ void game_do_interact(void) {
 		int bit = 1 << (g_lv.def->boss - A_STAG);
 		g.sv.seals |= bit;
 		g.sv.flasksMax++; g.sv.flasks = g.sv.flasksMax;
+		g.sv.skillPts += 2;
 		g.itemGet = 'S'; g.ui = UI_ITEMGET;
 		audio_play(SFX_ITEM, 1.0f);
-		game_msg("Siegel des Lichts! Und eine weitere Tränenflasche.");
+		game_msg("Siegel des Lichts! Eine Tränenflasche mehr und 2 Fähigkeitspunkte.");
 		Obj* po = obj_add(O_PORTAL, o->cx, o->cz);
 		if (po) po->p = o->p;
 	} break;
@@ -879,7 +918,7 @@ static void projUpdate(float dt) {
 		q->t += dt;
 		if (q->type == PR_HOOK) continue; // vom Spieler gesteuert
 		if (q->t > q->life) {
-			if (q->type == PR_BOMB) game_explosion(q->p, 3.2f, 70);
+			if (q->type == PR_BOMB) game_explosion(q->p, game_skill(SK_BOMBS) ? 4.2f : 3.2f, game_skill(SK_BOMBS) ? 85 : 70);
 			q->alive = 0; continue;
 		}
 		V3 old = q->p;
@@ -900,6 +939,7 @@ static void projUpdate(float dt) {
 			continue;
 		}
 		if (q->type == PR_ORB || q->type == PR_WAVE) fx_part(q->p, v3(0, 0.3f, 0), q->type == PR_ORB ? 0x6080FF : 0x9040FF, 0.35f, 0.35f, 1, 0);
+		if (q->type == PR_BEAM) fx_part(v3add(q->p, v3(frs() * 0.4f, frs() * 0.2f, frs() * 0.4f)), v3(0, 0.4f, 0), 0xC0E8FF, 0.2f, 0.35f, 1, 0);
 		if (q->type == PR_FIRE) fx_part(q->p, v3(0, 0.5f, 0), 0xFF6010, 0.5f, 0.4f, 1, 0);
 		// Treffer
 		if (q->owner == 0) {

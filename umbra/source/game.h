@@ -27,7 +27,7 @@ typedef struct {
 	float erupt;
 } Actor;
 
-enum { PR_ARROW, PR_EARROW, PR_ORB, PR_BOMB, PR_FIRE, PR_WAVE, PR_HOOK };
+enum { PR_ARROW, PR_EARROW, PR_ORB, PR_BOMB, PR_FIRE, PR_WAVE, PR_HOOK, PR_BEAM };
 typedef struct { int type, alive, owner; V3 p, v; float t, life, dmg; } Proj;
 
 enum { PT_SOFT, PT_SPARK, PT_RING, PT_SMOKE, PT_GLUT, PT_LEAF };
@@ -56,12 +56,14 @@ typedef struct {
 	float t, hp, sta, staDelay, iframe, hurtT, parryT, walkPh, aimYaw, aimPitch, draw, charge, flash;
 	float blockT;
 	V3 hookP, hookTgt, tip, base, trail[12][2];
+	int rollAtk, lastWillUsed;
+	float regenT;
 	int ntrail;
 } Player;
 
 typedef struct { V3 eye, target; float yaw, pitch, dist, fov; float shake; } Cam;
 
-#define SAVE_MAGIC 0x554D4233u // "UMB3"
+#define SAVE_MAGIC 0x554D4234u // "UMB4"
 typedef struct {
 	unsigned magic;
 	unsigned char map, shrineMap, shrineIdx, vit, end, str, level;
@@ -74,6 +76,7 @@ typedef struct {
 	unsigned char visited[MAP_COUNT][LMAX * LMAX / 8];
 	unsigned char talk[16];
 	unsigned char swords, shields, curSword, curShield; // Ausruestung (Bitmasken: besessen)
+	unsigned short skills; unsigned char skillPts, pad;  // Skilltree
 } SaveData;
 
 #define MAX_ACT 48
@@ -122,6 +125,19 @@ extern const ShieldDef g_shields[NUM_SHIELDS];
 int game_buy_sword(int i);   // 1 gekauft/ausgeruestet, 0 zu wenig Glut, -1 gesperrt
 int game_buy_shield(int i);
 int game_seal_count(void);
+
+// Skilltree: 3 Zweige (Klinge, Schild, Licht) x 5 Stufen, Stufe n setzt n-1 voraus
+enum {
+	SK_SHARP, SK_QUICKSPIN, SK_ROLLATK, SK_RIPOSTE, SK_BEAM,
+	SK_GUARD, SK_PARRY, SK_DODGE, SK_BREATH, SK_LASTWILL,
+	SK_FLASK, SK_ARROWS, SK_BOMBS, SK_GLUT, SK_REGEN, SK_COUNT
+};
+typedef struct { const char* name; const char* desc; int cost; } SkillDef;
+extern const SkillDef g_skills[SK_COUNT];
+extern const char* const g_skillBranch[3];
+static inline int game_skill(int sk) { return (g.sv.skills >> sk) & 1; }
+int game_skill_state(int sk);   // 0 gesperrt, 1 lernbar, 2 gelernt
+int game_learn_skill(int sk);   // 1 gelernt, 0 zu wenig Punkte, -1 Voraussetzung fehlt
 
 // Sprecher in Dialogen: NPC-Nummer oder Lumi
 #define SPK_LUMI 100

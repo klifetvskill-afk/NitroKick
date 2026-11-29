@@ -321,16 +321,68 @@ static void bottomPlay(u32 kDown) {
 	(void)kDown;
 }
 
+// Skilltree: drei Spalten (Klinge, Schild, Licht) mit je fuenf Stufen
+static int s_skSel = 0;
+static void skillTree(u32 kDown) {
+	u32 branchCol[3] = { RGBA(230, 120, 90, 255), RGBA(120, 170, 230, 255), RGBA(240, 210, 110, 255) };
+	text(10, 60, 0.48f, WHITE, 0, "Fähigkeitspunkte: %d", g.sv.skillPts);
+	text(310, 61, 0.36f, DIM, C2D_AlignRight, "+1 je Stufe, +2 je Siegel");
+	int br = s_skSel / 5, tier = s_skSel % 5;
+	if (kDown & KEY_DLEFT) br = (br + 2) % 3;
+	if (kDown & KEY_DRIGHT) br = (br + 1) % 3;
+	if (kDown & KEY_DUP) tier = (tier + 4) % 5;
+	if (kDown & KEY_DDOWN) tier = (tier + 1) % 5;
+	s_skSel = br * 5 + tier;
+	for (int b = 0; b < 3; b++) {
+		float cx = 56 + b * 104;
+		text(cx, 76, 0.45f, branchCol[b], C2D_AlignCenter, "%s", g_skillBranch[b]);
+		for (int t = 0; t < 5; t++) {
+			int sk = b * 5 + t, st = game_skill_state(sk);
+			float cy = 102 + t * 20;
+			if (t < 4) rect(cx - 1.5f, cy + 7, 3, 6, st == 2 ? branchCol[b] : RGBA(60, 54, 72, 255));
+			float r = t == 4 ? 9 : 7.5f;
+			if (sk == s_skSel) C2D_DrawCircleSolid(cx, cy, 0.5f, r + 3, RGBA(255, 255, 255, 200));
+			C2D_DrawCircleSolid(cx, cy, 0.5f, r, st == 2 ? branchCol[b] : (st == 1 ? RGBA(40, 34, 52, 255) : RGBA(26, 22, 32, 255)));
+			if (st == 1) C2D_DrawCircleSolid(cx, cy, 0.5f, r - 2.5f, RGBA(branchCol[b] & 255, (branchCol[b] >> 8) & 255, (branchCol[b] >> 16) & 255, 110));
+			if (st == 0) C2D_DrawCircleSolid(cx, cy, 0.5f, 2, RGBA(80, 74, 92, 255));
+			// Kosten neben dem Knoten
+			if (st != 2) text(cx + 13, cy - 7, 0.36f, st == 1 ? WHITE : DIM, 0, "%d", g_skills[sk].cost);
+			if (touched(cx - 16, cy - 10, 44, 20)) s_skSel = sk;
+		}
+	}
+	const SkillDef* d = &g_skills[s_skSel];
+	int st = game_skill_state(s_skSel);
+	rect(4, 196, 312, 42, RGBA(20, 16, 28, 255));
+	frame(4, 196, 312, 42, branchCol[s_skSel / 5]);
+	text(10, 198, 0.46f, WHITE, 0, "%s", d->name);
+	C2D_Text t; C2D_TextParse(&t, s_tbuf, d->desc); C2D_TextOptimize(&t);
+	C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, 10, 214, 0.5f, 0.36f, 0.36f, DIM, 220.0f);
+	int learn = 0;
+	if (st == 2) text(276, 206, 0.42f, GOLD, C2D_AlignCenter, "Gelernt");
+	else if (st == 0) text(276, 206, 0.38f, DIM, C2D_AlignCenter, "Erst die Stufe davor");
+	else {
+		char lbl[24]; snprintf(lbl, sizeof lbl, "Lernen (%d)", d->cost);
+		if (button(236, 202, 76, 30, lbl, g.sv.skillPts >= d->cost)) learn = 1;
+		if (kDown & KEY_A) learn = 1;
+	}
+	if (learn) {
+		int r = game_learn_skill(s_skSel);
+		if (r == 1) saveWrite(); else audio_play(SFX_CLICK, 0.4f);
+	}
+}
+
 static void bottomRest(u32 kDown) {
 	header("Lichtschrein");
-	if (button(10, 34, 96, 24, "Stärken", s_restTab == 0)) s_restTab = 0;
-	if (button(112, 34, 96, 24, "Reisen", s_restTab == 1)) s_restTab = 1;
-	if (button(214, 34, 96, 24, "Weiter", 0) || (kDown & KEY_B)) { game_close_ui(); saveWrite(); audio_play(SFX_CLICK, 0.5f); return; }
-	if (kDown & KEY_L) s_restTab = 0;
-	if (kDown & KEY_R) s_restTab = 1;
+	if (button(4, 32, 76, 24, "Stärken", s_restTab == 0)) s_restTab = 0;
+	if (button(82, 32, 76, 24, "Fähigk.", s_restTab == 2)) s_restTab = 2;
+	if (button(160, 32, 76, 24, "Reisen", s_restTab == 1)) s_restTab = 1;
+	if (button(238, 32, 78, 24, "Weiter", 0) || (kDown & KEY_B)) { game_close_ui(); saveWrite(); audio_play(SFX_CLICK, 0.5f); return; }
+	if (kDown & KEY_L) s_restTab = s_restTab == 0 ? 1 : (s_restTab == 2 ? 0 : 2);
+	if (kDown & KEY_R) s_restTab = s_restTab == 0 ? 2 : (s_restTab == 2 ? 1 : 0);
+	if (s_restTab == 2) { skillTree(kDown); return; }
 	if (s_restTab == 0) {
 		int cost = game_level_cost();
-		text(14, 66, 0.5f, WHITE, 0, "Stufe %d     Glut %u", g.sv.level, g.sv.glut);
+		text(14, 66, 0.5f, WHITE, 0, "Stufe %d     Glut %u     Punkte %d", g.sv.level, g.sv.glut, g.sv.skillPts);
 		text(14, 84, 0.45f, (unsigned)cost <= g.sv.glut ? GOLD : DIM, 0, "Nächste Stufe kostet %d Glut", cost);
 		const char* names[3] = { "Vitalität", "Ausdauer", "Stärke" };
 		const char* desc[3] = { "mehr Lebenskraft", "mehr Ausdauer", "mehr Schaden" };
