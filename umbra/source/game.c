@@ -12,6 +12,39 @@ static unsigned s_rng = 1234567;
 static float frand(void) { s_rng = s_rng * 1664525u + 1013904223u; return ((s_rng >> 8) & 0xFFFF) / 65535.0f; }
 static float frs(void) { return frand() * 2 - 1; }
 
+// ------------------------------------------------------------------ Ausruestung
+const SwordDef g_swords[NUM_SWORDS] = {
+	{ "Wanderklinge", "Ein schlichtes, verlässliches Schwert.", 0, 0, 1.0f, 1.0f, 1.0f, 1.0f },
+	{ "Dornenklinge", "Aus dem Holz des Hains geschmiedet. +25 % Schaden.", 800, 0, 1.25f, 1.0f, 1.0f, 1.1f },
+	{ "Kristallklinge", "Leicht und lang, leuchtet in der Dunkelheit. +45 % Schaden, mehr Reichweite.", 2200, 1, 1.45f, 1.08f, 1.15f, 1.0f },
+	{ "Glutbrecher", "Schwer und langsam, bricht jede Deckung. +80 % Schaden.", 4200, 2, 1.8f, 0.82f, 1.1f, 1.8f },
+};
+const ShieldDef g_shields[NUM_SHIELDS] = {
+	{ "Holzschild", "Besser als nichts.", 0, 0, 1.1f, 0.2f, 1.0f },
+	{ "Eisenschild", "Blocken kostet deutlich weniger Ausdauer.", 600, 0, 0.8f, 0.2f, 1.0f },
+	{ "Spiegelschild", "Poliertes Silber: längeres Zeitfenster für die Parade.", 1800, 1, 0.75f, 0.32f, 1.0f },
+	{ "Turmschild", "Hält fast alles ab, aber du bist beim Blocken langsam.", 3200, 2, 0.42f, 0.16f, 0.6f },
+};
+int game_seal_count(void) { return (g.sv.seals & 1) + ((g.sv.seals >> 1) & 1) + ((g.sv.seals >> 2) & 1); }
+int game_buy_sword(int i) {
+	if (i < 0 || i >= NUM_SWORDS) return 0;
+	if (g.sv.swords & (1 << i)) { g.sv.curSword = i; audio_play(SFX_CLICK, 0.6f); return 1; }
+	if (game_seal_count() < g_swords[i].seals) return -1;
+	if (g.sv.glut < (unsigned)g_swords[i].price) return 0;
+	g.sv.glut -= g_swords[i].price; g.sv.swords |= 1 << i; g.sv.curSword = i;
+	audio_play(SFX_ITEM, 0.8f);
+	return 1;
+}
+int game_buy_shield(int i) {
+	if (i < 0 || i >= NUM_SHIELDS) return 0;
+	if (g.sv.shields & (1 << i)) { g.sv.curShield = i; audio_play(SFX_CLICK, 0.6f); return 1; }
+	if (game_seal_count() < g_shields[i].seals) return -1;
+	if (g.sv.glut < (unsigned)g_shields[i].price) return 0;
+	g.sv.glut -= g_shields[i].price; g.sv.shields |= 1 << i; g.sv.curShield = i;
+	audio_play(SFX_ITEM, 0.8f);
+	return 1;
+}
+
 // ------------------------------------------------------------------ Hilfen
 void game_msg(const char* m) { snprintf(g.msg, sizeof g.msg, "%s", m); g.msgT = 2.6f; }
 void game_big(const char* m) { snprintf(g.big, sizeof g.big, "%s", m); g.bigT = 3.2f; }
@@ -270,6 +303,7 @@ void game_new(void) {
 	s->magic = SAVE_MAGIC;
 	s->vit = s->end = s->str = 1; s->level = 1;
 	s->flasks = s->flasksMax = 3;
+	s->swords = 1; s->shields = 1;
 	s->shrineMap = MAP_OVER; s->shrineIdx = 0;
 	g.pl.hp = game_max_hp(); g.pl.sta = game_max_sta();
 	game_enter_map(MAP_OVER, 0, SP_START);

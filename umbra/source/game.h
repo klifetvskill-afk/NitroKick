@@ -61,7 +61,7 @@ typedef struct {
 
 typedef struct { V3 eye, target; float yaw, pitch, dist, fov; float shake; } Cam;
 
-#define SAVE_MAGIC 0x554D4232u // "UMB2"
+#define SAVE_MAGIC 0x554D4233u // "UMB3"
 typedef struct {
 	unsigned magic;
 	unsigned char map, shrineMap, shrineIdx, vit, end, str, level;
@@ -73,6 +73,7 @@ typedef struct {
 	unsigned char dropMap; float dropX, dropY, dropZ; unsigned dropAmt;
 	unsigned char visited[MAP_COUNT][LMAX * LMAX / 8];
 	unsigned char talk[16];
+	unsigned char swords, shields, curSword, curShield; // Ausruestung (Bitmasken: besessen)
 } SaveData;
 
 #define MAX_ACT 48
@@ -110,6 +111,17 @@ typedef struct {
 } Game;
 
 extern Game g;
+
+// Ausruestung
+#define NUM_SWORDS 4
+#define NUM_SHIELDS 4
+typedef struct { const char* name; const char* desc; int price, seals; float dmg, speed, reach, poise; } SwordDef;
+typedef struct { const char* name; const char* desc; int price, seals; float blockCost, parry, moveMul; } ShieldDef;
+extern const SwordDef g_swords[NUM_SWORDS];
+extern const ShieldDef g_shields[NUM_SHIELDS];
+int game_buy_sword(int i);   // 1 gekauft/ausgeruestet, 0 zu wenig Glut, -1 gesperrt
+int game_buy_shield(int i);
+int game_seal_count(void);
 
 // Sprecher in Dialogen: NPC-Nummer oder Lumi
 #define SPK_LUMI 100

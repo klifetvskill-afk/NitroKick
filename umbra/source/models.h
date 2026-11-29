@@ -34,6 +34,9 @@ enum {
 extern Mesh g_om[OM_COUNT];
 
 void models_init(void);
+extern V3 g_lodEye; // Kameraposition fuer die Wahl der Detailstufe
+extern int g_forceLod; // >= 0: feste Detailstufe
+extern int g_heroSword, g_heroShield; // gewaehlte Ausruestung (Modellvariante)
 void models_build_objects(void);
 void mdl_blade(Mesh* m, float len, float w, unsigned metal, unsigned hilt, int big);
 // Zeichnet eine Figur; tip/base: Klingenspitze/-ansatz, head: Kopfmitte (alles optional)

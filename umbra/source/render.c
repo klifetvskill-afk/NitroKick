@@ -305,7 +305,8 @@ static void fx_sword_trail(void) {
 	}
 	int n = p->ntrail;
 	if (n < 2) return;
-	unsigned col = p->st == PS_SPIN ? 0x90C8FF : (p->st == PS_HEAVY ? 0xFFE0B0 : 0xE8F0FF);
+	static const unsigned swc[4] = { 0xE8F0FF, 0xC8FFB0, 0x80D8FF, 0xFF9040 };
+	unsigned col = p->st == PS_SPIN ? 0x90C8FF : (p->st == PS_HEAVY ? 0xFFE0B0 : swc[g.sv.curSword & 3]);
 	const int SUB = 3;
 	V3 pb = p->trail[0][0], pt = p->trail[0][1];
 	for (int k = 0; k + 1 < n; k++) {
@@ -390,7 +391,7 @@ static void drawActors(void) {
 		Actor* a = &g.act[i];
 		if (!a->alive) continue;
 		float big = a->type == A_COLOSSUS ? 6 : (a->type == A_STAG ? 4 : 1.5f);
-		if (!visible(v3add(a->p, v3(0, big * 0.5f, 0)), big + 1, g_lv.th->fogEnd + 6)) continue;
+		if (!visible(v3add(a->p, v3(0, big * 0.5f, 0)), big + 1, fminf(g_lv.th->fogEnd + 2, 40 + big * 4))) continue;
 		a->lightT -= 1 / 30.0f;
 		if (!a->light || a->lightT <= 0) { a->light = lvl_light_at(a->p) | 0x1000000; a->lightT = 0.25f + (i % 5) * 0.02f; }
 		unsigned L = flashTint(a->light & 0xFFFFFF, a->flash);
@@ -482,7 +483,9 @@ static void drawActors(void) {
 			hum_draw(HM_HERO, &ps, pos, a->yaw, HERO_SCALE, flashTint(dark, a->flash), alpha * (a->type == A_SHADE ? 0.8f : 1), &a->tip, &a->base, &head);
 			// Schattenaura
 			gfx_mode(GM_ADD);
+			g_forceLod = 1;
 			hum_draw(HM_HERO, &ps, v3add(pos, v3(0, -0.03f, 0)), a->yaw, HERO_SCALE * 1.07f, 0x8030FF, 0.35f * alpha, NULL, NULL, NULL);
+			g_forceLod = -1;
 			gfx_mode(alpha < 1 ? GM_ALPHA : GM_OPAQUE);
 			// rote Augen
 			V3 f = v3(sinf(a->yaw), 0, cosf(a->yaw)), r = v3(-cosf(a->yaw), 0, sinf(a->yaw));
@@ -727,7 +730,17 @@ static void drawLumi(void) {
 }
 
 // --------------------------------------------------------------------- Hauptfunktion
+#ifdef RENDER_STATS
+extern long g_softVerts;
+#include <stdio.h>
+#define STAT(n) do { printf("  %-10s %6ld\n", n, g_softVerts - _sv); _sv = g_softVerts; } while (0)
+#else
+#define STAT(n)
+#endif
 void render_world(void) {
+#ifdef RENDER_STATS
+	long _sv = g_softVerts;
+#endif
 	const Theme* th = g_lv.th;
 	Cam* c = &g.cam;
 	V3 eye = c->eye;
@@ -736,6 +749,8 @@ void render_world(void) {
 		eye = v3add(eye, v3(sinf(g.time * 71) * s, sinf(g.time * 53) * s, cosf(g.time * 67) * s));
 	}
 	s_eye = eye;
+	g_lodEye = eye;
+	g_heroSword = g.sv.curSword; g_heroShield = g.sv.curShield;
 	s_view = m4lookAt(eye, c->target, v3(0, 1, 0));
 	s_fwd = v3norm(v3sub(c->target, eye));
 	s_right = v3norm(v3cross(s_fwd, v3(0, 1, 0)));
@@ -744,6 +759,7 @@ void render_world(void) {
 	gfx_begin3d(&s_view, s_fov, v3(th->sunX, th->sunY, th->sunZ));
 	s_ndyn = 0;
 	if (th->outdoor) { gfx_fog(th->fog, 0, 0); drawSky(th); }
+	STAT("Himmel");
 	gfx_fog(th->fog, th->fogStart, th->fogEnd);
 	gfx_mode(GM_OPAQUE);
 	// Level-Chunks
@@ -757,10 +773,14 @@ void render_world(void) {
 		Mesh* d = &g_lv.detail[i];
 		if (d->n && distXZ(ctr, s_eye) < DETAIL_DIST + r) gfx_draw(d, NULL, 0xFFFFFF, 1, 0);
 	}
+	STAT("Level");
 	drawObjects();
+	STAT("Objekte");
 	drawSconces();
 	flush(GM_ADD);
+	STAT("Fackeln");
 	drawActors();
+	STAT("Figuren");
 	drawProj();
 	drawWarnings();
 	drawLumi();
@@ -784,7 +804,9 @@ void render_world(void) {
 		gfx_draw(m, NULL, 0xFFFFFF, 0.82f, 0);
 	}
 	gfx_mode(GM_OPAQUE);
+	STAT("Rest");
 	drawAmbient();
 	drawParticles();
+	STAT("Partikel");
 	gfx_mode(GM_OPAQUE);
 }

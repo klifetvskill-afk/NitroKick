@@ -107,7 +107,7 @@ static void bar(float x, float y, float w, float h, float f, float fLag, u32 col
 }
 
 // ---------------------------------------------------------------- Zustand
-enum { APP_TITLE, APP_INTRO, APP_PLAY, APP_PAUSE, APP_HELP };
+enum { APP_TITLE, APP_INTRO, APP_PLAY, APP_PAUSE, APP_HELP, APP_EQUIP };
 static int s_app = APP_TITLE, s_sel = 0, s_quit = 0, s_page = 0;
 static float s_time = 0, s_hpLag = 1, s_bossLag = 1, s_saveT = 0, s_pageT = 0;
 static int s_restTab = 0;
@@ -364,30 +364,90 @@ static void bottomRest(u32 kDown) {
 	}
 }
 
+// Ausruestungsliste (Laden oder Pause): Schwerter oder Schilde, kaufen bzw. ausruesten
+static int s_shopTab = 0, s_gearSel = 0;
+static void gearList(u32 kDown, int shield, int shopMode, float y0) {
+	int n = shield ? NUM_SHIELDS : NUM_SWORDS;
+	if (kDown & KEY_DDOWN) s_gearSel = (s_gearSel + 1) % n;
+	if (kDown & KEY_DUP) s_gearSel = (s_gearSel + n - 1) % n;
+	int act = -1;
+	for (int i = 0; i < n; i++) {
+		const char* name = shield ? g_shields[i].name : g_swords[i].name;
+		const char* desc = shield ? g_shields[i].desc : g_swords[i].desc;
+		int price = shield ? g_shields[i].price : g_swords[i].price, seals = shield ? g_shields[i].seals : g_swords[i].seals;
+		int owned = ((shield ? g.sv.shields : g.sv.swords) >> i) & 1, equipped = (shield ? g.sv.curShield : g.sv.curSword) == i;
+		int locked = !owned && game_seal_count() < seals;
+		if (!shopMode && !owned) continue;
+		float y = y0 + i * 38;
+		int sel = s_gearSel == i;
+		rect(8, y, 304, 35, sel ? RGBA(48, 34, 66, 255) : RGBA(24, 18, 32, 255));
+		if (sel) frame(8, y, 304, 35, GOLD);
+		// kleines Symbol: Klinge oder Schild
+		u32 ic = shield ? (i == 2 ? RGBA(200, 220, 255, 255) : (i == 3 ? RGBA(110, 110, 125, 255) : (i == 1 ? RGBA(160, 160, 175, 255) : RGBA(170, 120, 70, 255))))
+		                : (i == 2 ? RGBA(140, 210, 255, 255) : (i == 3 ? RGBA(255, 140, 60, 255) : (i == 1 ? RGBA(150, 190, 120, 255) : RGBA(220, 220, 230, 255))));
+		if (shield) { C2D_DrawCircleSolid(24, y + 17, 0.5f, 10, ic); C2D_DrawCircleSolid(24, y + 17, 0.5f, 4, RGBA(40, 30, 40, 255)); }
+		else { rect(22, y + 5, 4, 20, ic); rect(16, y + 23, 16, 3, RGBA(200, 160, 70, 255)); rect(22, y + 26, 4, 5, RGBA(90, 60, 30, 255)); }
+		text(40, y + 2, 0.5f, locked ? DIM : WHITE, 0, "%s", locked ? "???" : name);
+		C2D_Text t; C2D_TextParse(&t, s_tbuf, locked ? (seals > 1 ? "Erst nach zwei Siegeln erhältlich." : "Erst nach dem ersten Siegel erhältlich.") : desc); C2D_TextOptimize(&t);
+		C2D_DrawText(&t, C2D_WithColor | C2D_WordWrap, 40, y + 17, 0.5f, 0.36f, 0.36f, DIM, 180.0f);
+		char lbl[24];
+		if (equipped) snprintf(lbl, sizeof lbl, "Getragen");
+		else if (owned) snprintf(lbl, sizeof lbl, "Anlegen");
+		else snprintf(lbl, sizeof lbl, "%d Glut", price);
+		int canAfford = owned || (!locked && g.sv.glut >= (unsigned)price);
+		if (!equipped && !locked && button(226, y + 5, 80, 25, lbl, canAfford && sel)) { s_gearSel = i; act = i; }
+		if (equipped) text(266, y + 10, 0.42f, GOLD, C2D_AlignCenter, "%s", lbl);
+		if (touched(8, y, 210, 35)) s_gearSel = i;
+	}
+	if ((kDown & KEY_A) && shopMode) act = s_gearSel;
+	if ((kDown & KEY_A) && !shopMode && (((shield ? g.sv.shields : g.sv.swords) >> s_gearSel) & 1)) act = s_gearSel;
+	if (act >= 0) {
+		int r = shield ? game_buy_shield(act) : game_buy_sword(act);
+		if (r == 0) audio_play(SFX_CLICK, 0.4f);
+		else if (r > 0) saveWrite();
+	}
+}
+
 static void bottomShop(u32 kDown) {
 	header("Orrin, Händler");
-	text(14, 36, 0.5f, WHITE, 0, "Glut: %u", g.sv.glut);
-	struct { const char* name; int cost; int ok; } it[3] = {
-		{ "10 Pfeile", 80, game_has(IT_BOW) },
-		{ "5 Bomben", 140, game_has(IT_BOMB) },
-		{ "Tränenflasche", 1500, !(g.sv.talk[15] & 1) },
-	};
-	for (int i = 0; i < 3; i++) {
-		float y = 58 + i * 42;
-		rect(10, y, 300, 36, RGBA(26, 20, 36, 255));
-		text(18, y + 9, 0.55f, it[i].ok ? WHITE : DIM, 0, "%s", it[i].ok ? it[i].name : (i == 2 ? "ausverkauft" : "???"));
-		char lbl[16]; snprintf(lbl, sizeof lbl, "%d", it[i].cost);
-		if (it[i].ok && button(220, y + 5, 84, 26, lbl, (unsigned)it[i].cost <= g.sv.glut)) {
-			if (g.sv.glut >= (unsigned)it[i].cost) {
-				g.sv.glut -= it[i].cost;
-				if (i == 0) g.sv.arrows += 10;
-				if (i == 1) g.sv.bombs += 5;
-				if (i == 2) { g.sv.talk[15] |= 1; g.sv.flasksMax++; g.sv.flasks++; }
-				audio_play(SFX_GLUT, 0.8f);
-			} else audio_play(SFX_CLICK, 0.4f);
+	text(312, 6, 0.45f, GOLD, C2D_AlignRight, "%u", g.sv.glut);
+	const char* tabs[3] = { "Vorräte", "Schwerter", "Schilde" };
+	for (int i = 0; i < 3; i++) if (button(8 + i * 102, 32, 98, 22, tabs[i], s_shopTab == i)) { s_shopTab = i; s_gearSel = 0; audio_play(SFX_CLICK, 0.4f); }
+	if (kDown & KEY_L) { s_shopTab = (s_shopTab + 2) % 3; s_gearSel = 0; }
+	if (kDown & KEY_R) { s_shopTab = (s_shopTab + 1) % 3; s_gearSel = 0; }
+	if (s_shopTab == 0) {
+		struct { const char* name; int cost; int ok; } it[3] = {
+			{ "10 Pfeile", 80, game_has(IT_BOW) },
+			{ "5 Bomben", 140, game_has(IT_BOMB) },
+			{ "Tränenflasche", 1500, !(g.sv.talk[15] & 1) },
+		};
+		for (int i = 0; i < 3; i++) {
+			float y = 62 + i * 40;
+			rect(10, y, 300, 34, RGBA(26, 20, 36, 255));
+			text(18, y + 8, 0.55f, it[i].ok ? WHITE : DIM, 0, "%s", it[i].ok ? it[i].name : (i == 2 ? "ausverkauft" : "???"));
+			char lbl[16]; snprintf(lbl, sizeof lbl, "%d", it[i].cost);
+			if (it[i].ok && button(220, y + 4, 84, 26, lbl, (unsigned)it[i].cost <= g.sv.glut)) {
+				if (g.sv.glut >= (unsigned)it[i].cost) {
+					g.sv.glut -= it[i].cost;
+					if (i == 0) g.sv.arrows += 10;
+					if (i == 1) g.sv.bombs += 5;
+					if (i == 2) { g.sv.talk[15] |= 1; g.sv.flasksMax++; g.sv.flasks++; }
+					audio_play(SFX_GLUT, 0.8f);
+				} else audio_play(SFX_CLICK, 0.4f);
+			}
 		}
-	}
-	if (button(110, 196, 100, 32, "Fertig", 1) || (kDown & (KEY_B | KEY_A))) { g.ui = UI_NONE; saveWrite(); audio_play(SFX_CLICK, 0.5f); }
+	} else gearList(kDown, s_shopTab == 2, 1, 60);
+	if (button(110, 212, 100, 24, "Fertig", 0) || (kDown & KEY_B)) { g.ui = UI_NONE; saveWrite(); audio_play(SFX_CLICK, 0.5f); }
+}
+
+static void bottomEquip(u32 kDown) {
+	header("Ausrüstung");
+	const char* tabs[2] = { "Schwerter", "Schilde" };
+	for (int i = 0; i < 2; i++) if (button(8 + i * 154, 32, 150, 22, tabs[i], s_shopTab == i + 1)) { s_shopTab = i + 1; s_gearSel = 0; audio_play(SFX_CLICK, 0.4f); }
+	if (s_shopTab < 1) s_shopTab = 1;
+	if (kDown & (KEY_L | KEY_R)) { s_shopTab = s_shopTab == 1 ? 2 : 1; s_gearSel = 0; }
+	gearList(kDown, s_shopTab == 2, 0, 60);
+	if (button(110, 212, 100, 24, "Zurück", 0) || (kDown & (KEY_B | KEY_START))) { s_app = APP_PAUSE; s_sel = 1; audio_play(SFX_CLICK, 0.5f); }
 }
 
 static const char* const s_help[] = {
@@ -407,17 +467,19 @@ static const char* const s_help[] = {
 
 static void bottomPause(u32 kDown) {
 	header("Pause");
-	if (kDown & KEY_DDOWN) s_sel = (s_sel + 1) % 4;
-	if (kDown & KEY_DUP) s_sel = (s_sel + 3) % 4;
+	if (kDown & KEY_DDOWN) s_sel = (s_sel + 1) % 5;
+	if (kDown & KEY_DUP) s_sel = (s_sel + 4) % 5;
 	int act = -1;
-	if (button(60, 40, 200, 36, "Weiter", s_sel == 0)) act = 0;
-	if (button(60, 82, 200, 36, "Steuerung", s_sel == 1)) act = 1;
-	if (button(60, 124, 200, 36, s_sound ? "Ton: An" : "Ton: Aus", s_sel == 2)) act = 2;
-	if (button(60, 166, 200, 36, "Speichern & Titel", s_sel == 3)) act = 3;
-	if (kDown & KEY_A) act = s_sel;
+	if (button(60, 36, 200, 32, "Weiter", s_sel == 0)) act = 0;
+	if (button(60, 74, 200, 32, "Ausrüstung", s_sel == 1)) act = 4;
+	if (button(60, 112, 200, 32, "Steuerung", s_sel == 2)) act = 1;
+	if (button(60, 150, 200, 32, s_sound ? "Ton: An" : "Ton: Aus", s_sel == 3)) act = 2;
+	if (button(60, 188, 200, 32, "Speichern & Titel", s_sel == 4)) act = 3;
+	if (kDown & KEY_A) { static const int map[5] = { 0, 4, 1, 2, 3 }; act = map[s_sel]; }
 	if (kDown & (KEY_B | KEY_START)) act = 0;
 	if (act < 0) return;
 	audio_play(SFX_CLICK, 0.5f);
+	if (act == 4) { s_app = APP_EQUIP; s_shopTab = 1; s_gearSel = g.sv.curSword; return; }
 	if (act == 0) s_app = APP_PLAY;
 	if (act == 1) { s_app = APP_HELP; }
 	if (act == 2) { s_sound = !s_sound; audio_set_enabled(s_sound); cfgWrite(); }
@@ -625,7 +687,7 @@ int main(int argc, char** argv) {
 					textW(40, 90, 0.6f, RGBA(235, 225, 210, (u8)(255 * a)), 320, g_ending[s_page]);
 				}
 			}
-			if (s_app == APP_PAUSE) { rect(0, 0, 400, 240, RGBA(0, 0, 0, 120)); textShadow(200, 100, 1.2f, WHITE, C2D_AlignCenter, "PAUSE"); }
+			if (s_app == APP_PAUSE || s_app == APP_EQUIP) { rect(0, 0, 400, 240, RGBA(0, 0, 0, 120)); textShadow(200, 100, 1.2f, WHITE, C2D_AlignCenter, s_app == APP_EQUIP ? "AUSRÜSTUNG" : "PAUSE"); }
 		}
 		if (g.fade > 0) rect(0, 0, 400, 240, RGBA(0, 0, 0, (u8)(255 * g.fade)));
 
@@ -635,6 +697,7 @@ int main(int argc, char** argv) {
 		case APP_TITLE: bottomTitle(kDown); break;
 		case APP_HELP: bottomHelp(kDown); break;
 		case APP_PAUSE: bottomPause(kDown); break;
+		case APP_EQUIP: bottomEquip(kDown); break;
 		case APP_INTRO: header("Veyra"); text(160, 110, 0.5f, DIM, C2D_AlignCenter, "Tippe oder drücke A"); break;
 		case APP_PLAY:
 			if (g.ui == UI_REST) bottomRest(kDown);

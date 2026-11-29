@@ -9,7 +9,9 @@ static float frs2(void) { s_r2 = s_r2 * 1664525u + 1013904223u; return ((s_r2 >>
 static int s_aUsed, s_aTap, s_sprintOK = 1; // A: kurz = Rolle, halten = Rennen
 static int s_objHitDone;
 
-float player_damage_out(void) { return 16 + g.sv.str * 3.2f; }
+static const SwordDef* sword(void) { return &g_swords[g.sv.curSword < NUM_SWORDS ? g.sv.curSword : 0]; }
+static const ShieldDef* shield(void) { return &g_shields[g.sv.curShield < NUM_SHIELDS ? g.sv.curShield : 0]; }
+float player_damage_out(void) { return (16 + g.sv.str * 3.2f) * sword()->dmg; }
 
 static const float W_UP[3] = { 0.15f, 0.13f, 0.2f }, W_ACT[3] = { 0.12f, 0.12f, 0.15f }, W_TOT[3] = { 0.5f, 0.48f, 0.66f };
 
@@ -29,7 +31,7 @@ int player_damage(float dmg, V3 from, int unblockable, float knock) {
 		return 2;
 	}
 	if (front && p->blocking && p->st == PS_MOVE) {
-		float cost = dmg * (unblockable ? 1.6f : 1.1f);
+		float cost = dmg * (unblockable ? 1.45f : 1.0f) * shield()->blockCost;
 		if (p->sta >= cost) {
 			p->sta -= cost; p->staDelay = 0.6f;
 			if (unblockable) p->hp -= dmg * 0.3f;
@@ -118,6 +120,7 @@ static int findLock(float pref) {
 
 static void swingHits(float reach, float cone, float dmg, float poiseDmg) {
 	Player* p = &g.pl;
+	reach *= sword()->reach; poiseDmg *= sword()->poise;
 	for (int i = 0; i < g.nact; i++) {
 		Actor* a = &g.act[i];
 		if (!a->alive || a->type == A_NPC || a->hitId == p->hitId || a->st == ES_DYING) continue;
@@ -246,7 +249,8 @@ static void hazardCheck(void) {
 void player_update(float dt, const Input* in) {
 	Player* p = &g.pl;
 	float maxSta = game_max_sta();
-	p->t += dt;
+	float tdt = dt * ((p->st == PS_ATK || p->st == PS_HEAVY || p->st == PS_SPIN) ? sword()->speed : 1.0f);
+	p->t += tdt;
 	if (p->iframe > 0) p->iframe -= dt;
 	if (p->parryT > 0) p->parryT -= dt;
 	if (p->flash > 0) p->flash -= dt;
@@ -306,12 +310,12 @@ void player_update(float dt, const Input* in) {
 	switch (p->st) {
 	case PS_MOVE: {
 		p->blocking = (in->held & IN_R) != 0;
-		if (in->down & IN_R) p->parryT = 0.2f;
+		if (in->down & IN_R) p->parryT = shield()->parry;
 		if (p->sta <= 0) s_sprintOK = 0;
 		if (p->sta > game_max_sta() * 0.3f || !(in->held & IN_A)) s_sprintOK = 1;
 		int canSprint = s_aHeld >= 0.25f && !s_aUsed && mag > 0.3f && p->sta > 0 && s_sprintOK && !p->blocking;
 		p->sprint = canSprint;
-		float speed = (p->blocking ? 1.9f : (canSprint ? 6.8f : 4.4f)) * mag;
+		float speed = (p->blocking ? 1.9f * shield()->moveMul : (canSprint ? 6.8f : 4.4f)) * mag;
 		if (g.ui == UI_DIALOG) speed = 0;
 		if (mag > 0.1f) {
 			if (p->lock >= 0 && !canSprint) p->yaw = turnTo(p->yaw, yawTo(p->p, g.act[p->lock].p), dt * 12);
@@ -355,8 +359,8 @@ void player_update(float dt, const Input* in) {
 		if (p->lock >= 0 && p->t < w) p->yaw = turnTo(p->yaw, yawTo(p->p, g.act[p->lock].p), dt * 14);
 		else if (p->t < w && mag > 0.2f) p->yaw = turnTo(p->yaw, atan2f(mv.x, mv.z), dt * 10);
 		if (p->t < w + a) vel = v3scale(v3(sinf(p->yaw), 0, cosf(p->yaw)), c == 2 ? 3.4f : 2.4f);
-		if (p->t - dt < w && p->t >= w) { p->hitId++; s_objHitDone = 0; audio_play(SFX_SWING, 0.6f); }
-		if (c == 0 && p->t > 0.13f && p->t < w && (in->held & IN_B) && p->t - dt <= 0.13f) { p->st = PS_CHARGE; p->t = 0; break; }
+		if (p->t - tdt < w && p->t >= w) { p->hitId++; s_objHitDone = 0; audio_play(SFX_SWING, 0.6f); }
+		if (c == 0 && p->t > 0.13f && p->t < w && (in->held & IN_B) && p->t - tdt <= 0.13f) { p->st = PS_CHARGE; p->t = 0; break; }
 		if (p->t >= w && p->t < w + a) {
 			float dmg = player_damage_out() * (c == 2 ? 1.3f : 1.0f);
 			swingHits(2.0f, 1.25f, dmg, c == 2 ? 22 : 15);
@@ -386,10 +390,10 @@ void player_update(float dt, const Input* in) {
 	case PS_HEAVY: {
 		float w = 0.42f, a = 0.14f, T = 0.95f;
 		if (p->lock >= 0 && p->t < w) p->yaw = turnTo(p->yaw, yawTo(p->p, g.act[p->lock].p), dt * 10);
-		if (p->t - dt < w && p->t >= w) { p->hitId++; s_objHitDone = 0; audio_play(SFX_HEAVY, 0.8f); }
+		if (p->t - tdt < w && p->t >= w) { p->hitId++; s_objHitDone = 0; audio_play(SFX_HEAVY, 0.8f); }
 		if (p->t > w - 0.1f && p->t < w + a) vel = v3scale(v3(sinf(p->yaw), 0, cosf(p->yaw)), 3.0f);
 		if (p->t >= w && p->t < w + a) swingHits(2.3f, 0.9f, player_damage_out() * 2.2f, 45);
-		if (p->t - dt < w + 0.05f && p->t >= w + 0.05f) {
+		if (p->t - tdt < w + 0.05f && p->t >= w + 0.05f) {
 			g.cam.shake = fmaxf(g.cam.shake, 0.2f);
 			fx_burst(v3add(p->p, v3(sinf(p->yaw) * 1.8f, 0.1f, cosf(p->yaw) * 1.8f)), 10, 0x908070, 3, 0.25f, 0.6f, 0, 8);
 		}
@@ -399,7 +403,7 @@ void player_update(float dt, const Input* in) {
 	case PS_KNOCK: if (p->t > 1.0f) { p->st = PS_MOVE; p->t = 0; } break;
 	case PS_DRINK:
 		vel = v3scale(mv, 1.3f);
-		if (p->t - dt < 0.6f && p->t >= 0.6f) {
+		if (p->t - tdt < 0.6f && p->t >= 0.6f) {
 			g.sv.flasks--;
 			p->hp = fminf(game_max_hp(), p->hp + game_max_hp() * 0.55f);
 			audio_play(SFX_HEAL, 0.8f);
@@ -434,7 +438,7 @@ void player_update(float dt, const Input* in) {
 		if (in->down & IN_A) { p->st = PS_MOVE; startRoll(mv); s_aUsed = 1; }
 	} break;
 	case PS_THROW:
-		if (p->t - dt < 0.22f && p->t >= 0.22f) {
+		if (p->t - tdt < 0.22f && p->t >= 0.22f) {
 			V3 from = v3add(p->p, v3(sinf(p->yaw) * 0.4f, 1.6f, cosf(p->yaw) * 0.4f));
 			float dist = 7.5f;
 			if (p->lock >= 0) dist = clampf(distXZ(g.act[p->lock].p, p->p) * 1.15f, 3, 10);
@@ -504,7 +508,7 @@ void player_update(float dt, const Input* in) {
 	case PS_RIPOSTE: {
 		Actor* a = &g.act[p->riposte];
 		p->iframe = 0.05f;
-		if (p->t - dt < 0.5f && p->t >= 0.5f && a->alive) {
+		if (p->t - tdt < 0.5f && p->t >= 0.5f && a->alive) {
 			p->hitId++;
 			a->hitId = p->hitId;
 			enemy_damage(a, player_damage_out() * 4.2f, 999, p->p, 4);

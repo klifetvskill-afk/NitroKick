@@ -352,7 +352,7 @@ static void treeModel(Mesh* m, V3 c, int x, int z, int dead) {
 	// Stamm (leicht verjuengt, Licht grob: Umgebung)
 	int t0 = m->n;
 	g_meshTile = TX_BARK; g_meshUVScale = 1;
-	mesh_cyl_y2(m, c, 0.34f * s, 0.2f * s, trunkH, 6, bark, 0);
+	mesh_cyl_y2(m, c, 0.34f * s, 0.2f * s, trunkH, 5, bark, 0);
 	if (dead) {
 		// kahle Aeste
 		for (int i = 0; i < 4; i++) {
@@ -372,8 +372,8 @@ static void treeModel(Mesh* m, V3 c, int x, int z, int dead) {
 	if (dead) { g_meshTile = TX_WHITE; return; }
 	// Krone: gekreuzte, alpha-getestete Blattflaechen in drei Etagen
 	g_meshTile = TX_LEAVES;
-	for (int lvl = 0; lvl < 3; lvl++) {
-		float y0 = c.y + trunkH * 0.55f + lvl * 1.1f * s, rad = (2.3f - lvl * 0.55f) * s;
+	for (int lvl = 0; lvl < 2; lvl++) {
+		float y0 = c.y + trunkH * 0.55f + lvl * 1.4f * s, rad = (2.4f - lvl * 0.7f) * s;
 		for (int k = 0; k < 3; k++) {
 			float a = ang + k * PI / 3 + lvl * 0.5f;
 			float dx = cosf(a) * rad, dz = sinf(a) * rad;

@@ -10,10 +10,13 @@ void soft_clear(unsigned rgb); void soft_save(const char* path);
 static unsigned atlas[TEX_SIZE * TEX_SIZE];
 static const char* out = ".";
 
+extern long g_softVerts, g_softDraws;
 static void shot(const char* name) {
 	char path[512];
 	soft_clear(g_lv.th->fog);
+	g_softVerts = g_softDraws = 0;
 	render_world();
+	printf("%-14s %7ld Vertices %4ld Zeichenaufrufe\n", name, g_softVerts, g_softDraws);
 	snprintf(path, sizeof path, "%s/%s.ppm", out, name);
 	soft_save(path);
 }
@@ -91,6 +94,21 @@ int main(int argc, char** argv) {
 			g.cam.fov = 50;
 			shot(fr[k].nm);
 		}
+	}
+	// Ausruestung: alle Schwerter und Schilde
+	{
+		game_enter_map(MAP_OVER, 0, SP_START); g.bigT = 0;
+		killAllForShots();
+		for (int k = 0; k < 4; k++) {
+			g.sv.curSword = k; g.sv.curShield = k; g.sv.swords = g.sv.shields = 15;
+			placeAt(31, 34, 0); g.pl.lock = -1; g.pl.st = PS_MOVE;
+			for (int f = 0; f < 20; f++) { g.time += 1 / 60.0f; soft_clear(0); render_world(); }
+			g.cam.target = v3add(g.pl.p, v3(0, 0.95f, 0));
+			g.cam.eye = v3add(g.pl.p, v3(0.9f, 1.3f, 2.2f));
+			g.cam.fov = 48;
+			char nm[32]; snprintf(nm, sizeof nm, "gear%d", k); shot(nm);
+		}
+		g.sv.curSword = g.sv.curShield = 0;
 	}
 	// Bosse und Gegner
 	{

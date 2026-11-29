@@ -7,7 +7,7 @@
 
 const Theme g_themes[TH_COUNT] = {
 	// fog       skyTop    skyBot    ambient   sun       sunX  sunY  sunZ  fogS fogE floor     wall      raised    path      wallH rough wallRough outdoor floorTint wallTint
-	{ 0x2C2234, 0x0E0A18, 0x6A3434, 0x585270, 0xB07050, -0.3f, 0.45f, -0.8f, 16, 72, TX_GRASS, TX_ROCK, TX_GRASS, TX_DIRT, 7.0f, 0.45f, 1.6f, 1, 0xB0B0A0, 0xB8B0B0 },
+	{ 0x2C2234, 0x0E0A18, 0x6A3434, 0x585270, 0xB07050, -0.3f, 0.45f, -0.8f, 14, 58, TX_GRASS, TX_ROCK, TX_GRASS, TX_DIRT, 7.0f, 0.45f, 1.6f, 1, 0xB0B0A0, 0xB8B0B0 },
 	{ 0x0C1810, 0, 0, 0x4C6656, 0, 0, 1, 0, 9, 42, TX_FLAG, TX_MOSS, TX_GRASS, TX_DIRT, 5.5f, 0, 0, 0, 0xC0CCB0, 0xD0D8C0 },
 	{ 0x080C18, 0, 0, 0x485278, 0, 0, 1, 0, 9, 40, TX_FLAG, TX_BRICK, TX_CRYSTAL, TX_FLAG, 5.5f, 0, 0, 0, 0xB0B8D8, 0xA8B0D0 },
 	{ 0x1C0C06, 0, 0, 0x5E4234, 0, 0, 1, 0, 10, 44, TX_ASH, TX_BRICK, TX_ASH, TX_ASH, 6.0f, 0, 0, 0, 0xB0A098, 0x907868 },

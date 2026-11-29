@@ -191,6 +191,28 @@ int main(void) {
 	CHECK(bossFight(MAP_TOWER, 19, 12, 0), "Umbra besiegbar");
 	CHECK(g.ui == UI_ENDING, "Abspann nach Umbra");
 	game_close_ui();
+	// Ausruestung kaufen
+	{
+		game_new(); skipCut();
+		float d0 = player_damage_out();
+		g.sv.glut = 1000;
+		CHECK(game_buy_sword(2) == -1, "Kristallklinge vor dem ersten Siegel gesperrt");
+		CHECK(game_buy_sword(1) == 1 && g.sv.curSword == 1 && g.sv.glut == 200, "Dornenklinge gekauft und angelegt");
+		CHECK(player_damage_out() > d0 * 1.2f, "Neue Klinge macht mehr Schaden");
+		CHECK(game_buy_shield(1) == 0, "Zu wenig Glut fuer den Eisenschild");
+		g.sv.glut = 5000; g.sv.seals = 3;
+		CHECK(game_buy_shield(3) == 1 && g.sv.curShield == 3, "Turmschild nach zwei Siegeln kaufbar");
+		CHECK(game_buy_sword(0) == 1 && g.sv.curSword == 0, "Alte Klinge wieder anlegen kostet nichts");
+		// Angriff mit dem langsamen Glutbrecher trifft genau einmal pro Schlag
+		g.sv.glut = 5000; game_buy_sword(3);
+		placeAt(31, 34, 0); step(5, &none);
+		Actor* a = actor_spawn(A_HUSK, v3add(g.pl.p, v3(0, 0, 1.4f)));
+		a->hp = a->maxhp = 9999; a->aware = 1; a->st = ES_STAGGER; a->t = 0; a->aux2 = 99;
+		float hp0 = a->hp;
+		press(IN_B); step(60, &none);
+		CHECK(a->hp < hp0 && hp0 - a->hp < player_damage_out() * 1.6f, "Glutbrecher trifft einmal pro Schlag");
+		a->alive = 0;
+	}
 	// Tod und Glut
 	{
 		game_new(); skipCut();

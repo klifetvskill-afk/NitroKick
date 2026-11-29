@@ -56,7 +56,7 @@ q.add_data(url); q.make(fit=True)
 q.make_image(fill_color='black', back_color='white').save(os.path.join(meta, 'qr_fbi.png'))
 
 # Screenshot-Collage
-names = ['over_start', 'boss1', 'ash_hook', 'boss3', 'hero0', 'enemies']
+names = ['cut_wake', 'a_c0s', 'forest_hall', 'boss1', 'boss2', 'lumi_close']
 W, H = 400, 240
 col = Image.new('RGB', (W * 2, H * 3))
 for i, nm in enumerate(names):

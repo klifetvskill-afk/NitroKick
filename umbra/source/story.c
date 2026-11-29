@@ -155,7 +155,7 @@ int story_npc(int npc, SaveData* sv, const char** lines, int* speakers) {
 			L(LU, "Ich bin KEIN Glühwürmchen! Ich bin ein Lichtfunke!");
 			L(1, "Natürlich, natürlich. Ich bin Orrin. Ich handle mit dem, was die Dämmerung übrig lässt.");
 		}
-		L(1, "Glut gegen Ware. Sieh dir an, was ich habe.");
+		L(1, "Glut gegen Ware. Pfeile, Bomben ... und für die Mutigen auch Klingen und Schilde. Manches gebe ich erst her, wenn ihr ein Siegel zurückbringt.");
 		break;
 	case 2: // Totengraeber
 		if (sv->items & 1) {

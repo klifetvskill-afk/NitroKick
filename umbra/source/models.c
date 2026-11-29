@@ -12,14 +12,18 @@ typedef struct {
 	V3 tip, base;
 	unsigned glowCol;
 } Hum;
-static Hum s_hum[HM_COUNT];
+static Hum s_humL[2][HM_COUNT];
+static Hum* s_hum = s_humL[0];
+V3 g_lodEye;
+int g_forceLod = -1;
 
 typedef struct {
 	Part body, head, upper, lower, tail, tail2;
 	float bodyY, legX, legZf, legZb, upLen, neckY, neckZ, tailZ;
 	unsigned glowCol;
 } Quad;
-static Quad s_quad[QM_COUNT];
+static Quad s_quadL[2][QM_COUNT];
+static Quad* s_quad = s_quadL[0];
 
 static void up(Mesh* m) { mesh_bounds(m); gfx_upload(m); }
 static void upP(Part* p) { up(&p->m); up(&p->g); }
@@ -191,10 +195,10 @@ static void upHum(Hum* h) {
 }
 
 // Rundschild mit Metallrand und Emblem (Flaeche nach +z)
-static void roundShield(Mesh* m, float s, unsigned wood, unsigned rim, unsigned emblem) {
+static void roundShieldT(Mesh* m, float s, unsigned wood, unsigned rim, unsigned emblem, int faceTile) {
 	Mesh t; mesh_init(&t);
 	float p[] = { 0, 0.045f * s, 0.12f * s, 0.04f * s, 0.21f * s, 0.026f * s, 0.27f * s, 0.008f * s, 0.28f * s, -0.008f * s, 0.25f * s, -0.02f * s, 0, -0.026f * s };
-	g_meshTile = TX_WOOD;
+	g_meshTile = faceTile;
 	mesh_lathe(&t, v3(0, 0, 0), p, 7, 12, 1, 1, wood);
 	g_meshTile = TX_METAL;
 	mesh_torus(&t, v3(0, 0, 0), 0.275f * s, 0.02f * s, 12, 4, rim);
@@ -209,6 +213,83 @@ static void roundShield(Mesh* m, float s, unsigned wood, unsigned rim, unsigned 
 	M4 r = m4rotX(PI / 2);
 	mesh_append(m, &t, &r, 0xFFFFFF);
 	mesh_free(&t);
+}
+
+static void roundShield(Mesh* m, float s, unsigned wood, unsigned rim, unsigned emblem) { roundShieldT(m, s, wood, rim, emblem, TX_WOOD); }
+
+// ----------------------------------------------------------- Kaufbare Ausruestung des Helden
+#define HSW 4
+#define HSH 4
+static Part s_heroSw[2][HSW], s_heroSh[2][HSH];
+static V3 s_heroTip[HSW];
+int g_heroSword, g_heroShield;
+
+static void buildHeroGear(int lod) {
+	for (int i = 0; i < HSW; i++) initP(&s_heroSw[lod][i]);
+	for (int i = 0; i < HSH; i++) initP(&s_heroSh[lod][i]);
+	Mesh* m; Mesh* gl;
+	// 0 Wanderklinge
+	mdl_blade(&s_heroSw[lod][0].m, 0.82f, 0.042f, 0xD8DCE4, 0x5A3418, 0);
+	s_heroTip[0] = v3(0, 0, 0.92f);
+	// 1 Dornenklinge: gruenlicher Stahl, Dornen am Ruecken, Ranke um den Griff
+	m = &s_heroSw[lod][1].m;
+	mdl_blade(m, 0.88f, 0.046f, 0xA8BC98, 0x3A2A18, 0);
+	for (int i = 0; i < 5; i++) {
+		float z = 0.22f + i * 0.13f, sd = (i & 1) ? 1.0f : -1.0f;
+		mesh_capsule(m, v3(sd * 0.04f, 0, z), v3(sd * 0.085f, 0, z - 0.06f), 0.012f, 0.002f, 4, 0x4A6A2A);
+	}
+	for (int i = 0; i < 4; i++) {
+		float a0 = i * 1.6f, a1 = a0 + 1.6f, z0 = -0.14f + i * 0.045f, z1 = z0 + 0.045f;
+		mesh_capsule(m, v3(cosf(a0) * 0.026f, sinf(a0) * 0.026f, z0), v3(cosf(a1) * 0.026f, sinf(a1) * 0.026f, z1), 0.008f, 0.008f, 4, 0x3A5A22);
+	}
+	s_heroTip[1] = v3(0, 0, 0.98f);
+	// 2 Kristallklinge: blaue Klinge mit leuchtendem Kern und Edelstein
+	m = &s_heroSw[lod][2].m; gl = &s_heroSw[lod][2].g;
+	mdl_blade(m, 0.95f, 0.04f, 0xB0D8FF, 0xC8C8D0, 0);
+	g_meshTile = TX_CRYSTAL;
+	mesh_capsule(gl, v3(0, 0, 0.12f), v3(0, 0, 0.95f), 0.012f, 0.004f, 4, 0x80D0FF);
+	mesh_ellipsoid(gl, v3(0, 0.02f, 0.05f), v3(0.022f, 0.022f, 0.022f), 6, 4, 0xA0E8FF);
+	g_meshTile = TX_WHITE;
+	s_heroTip[2] = v3(0, 0, 1.06f);
+	// 3 Glutbrecher: breite dunkle Klinge mit gluehender Ader
+	m = &s_heroSw[lod][3].m; gl = &s_heroSw[lod][3].g;
+	mdl_blade(m, 1.0f, 0.072f, 0x60606A, 0x201410, 1);
+	g_meshTile = TX_LAVA;
+	mesh_capsule(gl, v3(0, 0.014f, 0.14f), v3(0, 0.014f, 0.9f), 0.01f, 0.006f, 4, 0xFFFFFF);
+	mesh_capsule(gl, v3(0, -0.014f, 0.14f), v3(0, -0.014f, 0.9f), 0.01f, 0.006f, 4, 0xFFFFFF);
+	mesh_ellipsoid(gl, v3(0, 0, 0.05f), v3(0.03f, 0.03f, 0.03f), 6, 4, 0xFFFFFF);
+	g_meshTile = TX_WHITE;
+	s_heroTip[3] = v3(0, 0, 1.15f);
+	// Schilde
+	roundShield(&s_heroSh[lod][0].m, 1, 0xB08050, 0xA8A8B4, 0x1C1A24);
+	roundShieldT(&s_heroSh[lod][1].m, 1, 0x9A9CA8, 0x6A6C78, 0xD0D0E0, TX_METAL);
+	{
+		// Spiegelschild: Drachen-/Tropfenform, polierte Flaeche, goldener Rand, leuchtender Stein
+		Mesh* sm = &s_heroSh[lod][2].m;
+		g_meshTile = TX_METAL;
+		mesh_ellipsoid(sm, v3(0, 0, 0.03f), v3(0.22f, 0.34f, 0.035f), 10, 7, 0xF0F6FF);
+		g_meshTile = TX_METAL;
+		Mesh t; mesh_init(&t);
+		mesh_torus(&t, v3(0, 0, 0), 0.25f, 0.018f, 14, 4, 0xE0C060);
+		M4 r = m4rotX(PI / 2), sc = m4scale(0.9f, 1.36f, 1), tr = m4translate(0, 0, 0.03f);
+		M4 x = m4mul3(&tr, &sc, &r);
+		mesh_append(sm, &t, &x, 0xFFFFFF); mesh_free(&t);
+		g_meshTile = TX_CRYSTAL;
+		mesh_ellipsoid(&s_heroSh[lod][2].g, v3(0, 0.05f, 0.07f), v3(0.045f, 0.06f, 0.025f), 6, 4, 0xC0E8FF);
+		g_meshTile = TX_WHITE;
+	}
+	{
+		// Turmschild: hoch, dunkles Eisen, Baender
+		Mesh* tm = &s_heroSh[lod][3].m;
+		g_meshTile = TX_METAL;
+		mesh_ellipsoid(tm, v3(0, 0.04f, 0.02f), v3(0.3f, 0.5f, 0.055f), 10, 7, 0x5A5C68);
+		mesh_ellipsoid(tm, v3(0, 0.04f, 0.045f), v3(0.25f, 0.44f, 0.04f), 10, 7, 0x7A7C88);
+		g_meshTile = TX_WHITE;
+		for (int i = -1; i <= 1; i++) mesh_capsule(tm, v3(-0.24f, 0.04f + i * 0.25f, 0.075f), v3(0.24f, 0.04f + i * 0.25f, 0.075f), 0.018f, 0.018f, 5, 0x3A3A42);
+		mesh_ellipsoid(tm, v3(0, 0.04f, 0.09f), v3(0.07f, 0.07f, 0.035f), 6, 4, 0xA0A0B0);
+	}
+	for (int i = 0; i < HSW; i++) upP(&s_heroSw[lod][i]);
+	for (int i = 0; i < HSH; i++) upP(&s_heroSh[lod][i]);
 }
 
 // ----------------------------------------------------------- Held: Kael (Teenager, blaue Tunika, Ledergurte)
@@ -261,6 +342,7 @@ static void buildHero(void) {
 	mesh_capsule(&h->bow.m, v3(0, sinf(-1.15f) * 0.56f, cosf(-1.15f) * 0.18f), v3(0, sinf(1.17f) * 0.56f, cosf(1.17f) * 0.18f), 0.004f, 0.004f, 4, 0xE8E4DC);
 	h->shieldOn = 1;
 	upHum(h);
+	buildHeroGear(g_meshLod);
 }
 
 // ----------------------------------------------------------- Hohlwicht (zerlumpte Kapuzengestalt)
@@ -747,7 +829,8 @@ static void flushGlow(void) {
 }
 
 void hum_draw(int model, const Pose* ps, V3 pos, float yaw, float scale, unsigned tint, float alpha, V3* tip, V3* base, V3* headPos) {
-	Hum* h = &s_hum[model];
+	int lod = g_forceLod >= 0 ? g_forceLod : distXZ(pos, g_lodEye) / scale > 9.0f;
+	Hum* h = &s_humL[lod][model];
 	unsigned glow = h->glowCol;
 	s_glowN = 0;
 	M4 root = m4trsY(pos, yaw, scale);
@@ -789,11 +872,14 @@ void hum_draw(int model, const Pose* ps, V3 pos, float yaw, float scale, unsigne
 		drawP(&h->farm[side], &fa, tint, alpha, glow);
 		M4 ht = m4translate(0, -h->faLen - 0.02f, 0);
 		M4 hand = m4mul(&fa, &ht);
-		if (side && !ps->hideWeapon && h->weapon.m.n) {
+		const Part* wpPart = &h->weapon;
+		V3 wTip = h->tip;
+		if (model == HM_HERO) { int sw = g_heroSword & 3; wpPart = &s_heroSw[lod][sw]; wTip = s_heroTip[sw]; }
+		if (side && !ps->hideWeapon && wpPart->m.n) {
 			M4 wr = rotYXZ(0, ps->wpn, ps->wpnRoll);
 			M4 wm = m4mul(&hand, &wr);
-			drawP(&h->weapon, &wm, tint, alpha, glow);
-			if (tip) *tip = m4point(&wm, h->tip);
+			drawP(wpPart, &wm, tint, alpha, model == HM_HERO ? (g_heroSword == 3 ? 0xFFA050 : 0xFFFFFF) : glow);
+			if (tip) *tip = m4point(&wm, wTip);
 			if (base) *base = m4point(&wm, h->base);
 		} else if (side && tip) { *tip = m4point(&hand, v3(0, 0, 0)); if (base) *base = *tip; }
 		if (!side) {
@@ -805,7 +891,7 @@ void hum_draw(int model, const Pose* ps, V3 pos, float yaw, float scale, unsigne
 				M4 sr2 = m4rotX(ps->shd);
 				M4 st2 = m4translate(0, 0.1f * (model == HM_KNIGHT ? 1.25f : 1), 0.045f);
 				M4 sm = m4mul3(&hand, &sr2, &st2);
-				drawP(&h->shield, &sm, tint, alpha, glow);
+				drawP(model == HM_HERO ? &s_heroSh[lod][g_heroShield & 3] : &h->shield, &sm, tint, alpha, glow);
 			}
 		}
 	}
@@ -826,7 +912,8 @@ void hum_draw(int model, const Pose* ps, V3 pos, float yaw, float scale, unsigne
 }
 
 void quad_draw(int model, const QPose* q, V3 pos, float yaw, float scale, unsigned tint, float alpha, V3* headPos) {
-	Quad* Q = &s_quad[model];
+	int lod = distXZ(pos, g_lodEye) / scale > (model == QM_STAG ? 16.0f : 9.0f);
+	Quad* Q = &s_quadL[lod][model];
 	s_glowN = 0;
 	float sp = clampf(q->speed, 0, 1.5f);
 	float bob = fabsf(sinf(q->phase)) * 0.04f * sp * (model == QM_STAG ? 2.5f : 1);
@@ -873,6 +960,8 @@ void quad_draw(int model, const QPose* q, V3 pos, float yaw, float scale, unsign
 }
 
 void models_init(void) {
+	for (int lod = 1; lod >= 0; lod--) {
+	s_hum = s_humL[lod]; s_quad = s_quadL[lod]; g_meshLod = lod;
 	buildHero();
 	buildHusk();
 	buildSkeleton(HM_ARCHER);
@@ -885,6 +974,8 @@ void models_init(void) {
 	buildRobed(HM_SPIRIT, 0x6080C0, 0x4060A0, 0xA0C0FF, 0x7090D0, 1.0f, 0, 0);
 	buildQuad(QM_HOUND);
 	buildQuad(QM_STAG);
+	}
+	g_meshLod = 0;
 	models_build_objects();
 	g_meshTile = TX_WHITE; g_meshUVScale = 1;
 }
@@ -902,7 +993,15 @@ int quad_vert_count(int model) {
 	return q->body.m.n + q->head.m.n + q->head.g.n + 4 * (q->upper.m.n + q->lower.m.n) + q->tail.m.n + q->tail2.m.n;
 }
 void hum_debug_parts(int model, int* out) {
-	Hum* h = &s_hum[model];
+	Hum* h = &s_humL[model >> 8][model & 255];
 	Part* parts[] = { &h->pelvis, &h->chest, &h->head, &h->hair, &h->uarm[0], &h->farm[0], &h->thigh, &h->shin, &h->weapon, &h->shield, &h->cape };
 	for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) out[i] = parts[i]->m.n + parts[i]->g.n;
+}
+
+int hum_vert_count_lod(int model, int lod) {
+	Hum* h = &s_humL[lod][model];
+	Part* parts[] = { &h->pelvis, &h->chest, &h->head, &h->hair, &h->uarm[0], &h->uarm[1], &h->farm[0], &h->farm[1], &h->thigh, &h->shin, &h->thigh, &h->shin, &h->weapon, &h->shield, &h->cape };
+	int n = 0;
+	for (unsigned i = 0; i < sizeof(parts) / sizeof(parts[0]); i++) n += parts[i]->m.n + parts[i]->g.n;
+	return n;
 }

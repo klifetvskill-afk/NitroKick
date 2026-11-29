@@ -19,6 +19,7 @@ enum {
 };
 extern int g_meshTile;   // Kachel fuer die Primitive (TX_WHITE = untexturiert)
 extern float g_meshUVScale; // Kachelwiederholung (1 = eine Kachel pro Flaeche)
+extern int g_meshLod;       // 1 = vereinfachte Fassung (weniger Unterteilung) fuer entfernte Figuren
 void tile_uv(int tile, float s, float t, float* u, float* v);
 
 void mesh_init(Mesh* m);

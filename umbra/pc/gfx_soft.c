@@ -134,7 +134,9 @@ static void drawTri(CV* in) {
 	if (n == 4) raster(&s[0], &s[2], &s[3]);
 }
 
+long g_softVerts, g_softDraws;
 static void drawVerts(const Vtx* v, int nv, const M4* model, unsigned tint, float alpha, int lit) {
+	g_softVerts += nv; g_softDraws++;
 	M4 mv = model ? m4mul(&s_view, model) : s_view;
 	float tr = colR(tint), tg = colG(tint), tb = colB(tint);
 	for (int i = 0; i + 2 < nv; i += 3) {

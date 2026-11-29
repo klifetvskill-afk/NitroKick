@@ -4,6 +4,7 @@
 
 int g_meshTile = TX_WHITE;
 float g_meshUVScale = 1;
+int g_meshLod = 0;
 
 void tile_uv(int tile, float s, float t, float* u, float* v) {
 	const float in = 1.5f / 256.0f, ts = 0.25f - 2 * in;
@@ -135,6 +136,7 @@ void mesh_ellipsoid(Mesh* m, V3 c, V3 r, int sl, int st, unsigned col) {
 	else if (rmax < 0.03f) { if (sl > 6) sl = 6; if (st > 4) st = 4; }
 	else if (rmax < 0.08f) { if (sl > 8) sl = 8; if (st > 5) st = 5; }
 	else if (rmax < 0.14f) { if (sl > 10) sl = 10; if (st > 7) st = 7; }
+	if (g_meshLod) { if (sl > 6) sl = 6; if (st > 4) st = 4; if (rmax < 0.03f) { sl = 4; st = 2; } }
 	for (int j = 0; j < st; j++) {
 		float t0 = PI * j / st - PI / 2, t1 = PI * (j + 1) / st - PI / 2;
 		for (int i = 0; i < sl; i++) {
@@ -247,6 +249,7 @@ void mesh_capsule(Mesh* m, V3 a, V3 b, float ra, float rb, int seg, unsigned col
 	if (rmax < 0.015f && seg > 4) seg = 4;
 	else if (rmax < 0.035f && seg > 5) seg = 5;
 	else if (rmax < 0.07f && seg > 7) seg = 7;
+	if (g_meshLod) { HR = 1; if (seg > 4) seg = 4; }
 	int rings = HR * 2 + 2;
 	V3 P[(2 * 2 + 2) * 17], N[(2 * 2 + 2) * 17];
 	if (seg > 16) seg = 16;
@@ -275,6 +278,7 @@ void mesh_lathe(Mesh* m, V3 c, const float* prof, int n, int seg, float sx, floa
 	for (int j = 0; j < n; j++) rmax = fmaxf(rmax, prof[j * 2] * fmaxf(sx, sz));
 	if (rmax < 0.1f && seg > 8) seg = 8;
 	else if (rmax < 0.25f && seg > 10) seg = 10;
+	if (g_meshLod && seg > 6) seg = 6;
 	V3 P[24 * 25], N[24 * 25];
 	for (int j = 0; j < n; j++) {
 		int j0 = j > 0 ? j - 1 : j, j1 = j < n - 1 ? j + 1 : j;
@@ -295,6 +299,7 @@ void mesh_torus(Mesh* m, V3 c, float R, float r, int seg, int sides, unsigned co
 	if (seg > 24) seg = 24;
 	if (r < 0.02f && sides > 4) sides = 4;
 	if (R < 0.12f && seg > 10) seg = 10;
+	if (g_meshLod) { if (seg > 6) seg = 6; if (sides > 3) sides = 3; }
 	if (sides > 12) sides = 12;
 	V3 P[13 * 25], N[13 * 25];
 	for (int j = 0; j <= sides; j++) {
