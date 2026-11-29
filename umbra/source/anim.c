@@ -29,7 +29,8 @@ static void motion(AnimState* s, V3 p, float yaw, float dt) {
 
 // Haar-/Umhangfeder: reagiert auf Tempo, Drehung und Huepfen
 static void secondary(AnimState* s, Pose* ps, float dt) {
-	float tx = -0.04f - s->speed * 0.045f + ps->lean * 0.6f, tz = -s->turn * 0.05f;
+	float ln = sinf(ps->lean); // stetig auch bei der vollen Umdrehung der Rolle
+	float tx = -0.04f - s->speed * 0.045f + ln * 0.6f, tz = -s->turn * 0.05f;
 	for (int i = 0; i < 2; i++) {
 		float tgt = i ? tz : tx;
 		float acc = (tgt - s->hair[i]) * 90 - s->hairV[i] * 9;
@@ -37,10 +38,26 @@ static void secondary(AnimState* s, Pose* ps, float dt) {
 	}
 	ps->hairX = clampf(s->hair[0], -0.6f, 0.4f);
 	ps->hairZ = clampf(s->hair[1], -0.4f, 0.4f);
-	ps->cape = 0.1f + s->speed * 0.09f - ps->lean * 0.5f + fabsf(s->hair[1]) * 0.3f;
+	ps->cape = 0.1f + s->speed * 0.09f - ln * 0.5f + fabsf(s->hair[1]) * 0.3f;
 }
 
 // Gang-/Laufzyklus. a: 0 = Stand, 1 = Lauf (4.4 m/s), 1.5 = Sprint
+// Rolle (dir 1 vorwaerts, -1 rueckwaerts): eng zusammenrollen, um die Mitte des Knaeuels drehen
+// (Kopf eingezogen, ueber Schultern und Ruecken), in der Hocke landen. u: 0..1
+static void rollPose(Pose* ps, float u, float dir) {
+	u = clampf(u, 0, 1);
+	float tuck = ez(u / 0.22f) * (1 - ez((u - 0.68f) / 0.3f));
+	float land = ez((u - 0.72f) / 0.22f);
+	ps->lean = dir * ez(u) * 2 * PI + 0.22f * land;
+	ps->piv = 0.22f * tuck; ps->pivZ = 0.28f * tuck;
+	ps->bob = -0.64f * tuck - 0.12f * land;
+	ps->chestP = 0.75f * tuck; ps->headP = 0.95f * tuck;
+	ps->legL = ps->legR = -1.95f * tuck - 0.5f * land; ps->kneeL = ps->kneeR = 0.1f + 2.2f * tuck + 0.75f * land;
+	ps->legOutL = ps->legOutR = 0.08f;
+	ps->armL[0] = ps->armR[0] = -1.1f * tuck - 0.35f * land; ps->armL[1] = ps->armR[1] = 0.2f + 0.15f * land;
+	ps->elbowL = ps->elbowR = -0.3f - 1.5f * tuck;
+}
+
 static void gait(Pose* ps, float ph, float a, float armSwing) {
 	float s = sinf(ph), c = cosf(ph);
 	float amp = fminf(0.85f, 0.55f * a);
@@ -168,16 +185,7 @@ static void playerTarget(Pose* ps, float dt) {
 			ps->headP = -0.25f; ps->hideWeapon = 1; ps->lean = -0.05f; ps->shd = 0;
 		}
 	} break;
-	case PS_ROLL: {
-		float u = clampf(t / 0.52f, 0, 1);
-		ps->lean = ez(u) * 2 * PI;
-		float tuck = sinf(u * PI);
-		ps->bob = -0.5f * tuck;
-		ps->legL = ps->legR = -1.7f * tuck; ps->kneeL = ps->kneeR = 0.2f + 1.9f * tuck;
-		ps->armL[0] = ps->armR[0] = -1.0f * tuck; ps->elbowL = ps->elbowR = -0.3f - 1.4f * tuck;
-		ps->headP = 0.6f * tuck;
-		break;
-	}
+	case PS_ROLL: rollPose(ps, t / 0.52f, 1); break;
 	case PS_ATK: {
 		static const float W[3] = { 0.15f, 0.13f, 0.2f }, A[3] = { 0.12f, 0.12f, 0.15f }, T[3] = { 0.5f, 0.48f, 0.66f };
 		int c = p->combo;
@@ -298,6 +306,8 @@ void anim_player(Pose* out) {
 	int st = g.pl.st;
 	float rate = (st == PS_ATK || st == PS_SPIN || st == PS_HEAVY || st == PS_RIPOSTE || st == PS_ROLL) ? 40 : (st == PS_HURT || st == PS_KNOCK ? 30 : 14);
 	if (st != s->lastSt && (st == PS_ROLL)) s->cur.lean = 0;
+	// nach der Rolle steht der Koerper bei 360 Grad: auf den gleichen Winkel nahe 0 setzen, sonst dreht er rueckwaerts zurueck
+	if (st != PS_ROLL) s->cur.lean = wrapAngle(s->cur.lean);
 	pose_blend(&s->cur, &tgt, 1 - expf(-dt * rate));
 	if (st == PS_ROLL) s->cur.lean = tgt.lean; // Rolle ohne Verzoegerung (volle Umdrehung)
 	s->lastSt = st;
@@ -370,11 +380,7 @@ static void enemyTarget(Actor* a, AnimState* s, Pose* ps, float dt) {
 		if (wind) swing(ps, kind, clampf(t / W[a->atk], 0, 1), 0, 0);
 		if (act) swing(ps, kind, 1, clampf(t / 0.14f, 0.001f, 1), 0);
 		if (recv) swing(ps, kind, 1, 1, clampf(t / 0.5f, 0.001f, 1));
-		if (a->st == ES_S1) {
-			float u = clampf(t / 0.45f, 0, 1), tuck = sinf(u * PI);
-			ps->lean = -ez(u) * 2 * PI; ps->bob = -0.5f * tuck; ps->legL = ps->legR = -1.7f * tuck; ps->kneeL = ps->kneeR = 0.2f + 1.9f * tuck;
-			ps->armL[0] = ps->armR[0] = -tuck; ps->elbowL = ps->elbowR = -1.4f * tuck;
-		}
+		if (a->st == ES_S1) rollPose(ps, t / 0.45f, -1); // Rueckwaertsrolle
 		if (a->st == ES_S2) { float u = ez(t / 0.6f); ps->armR[0] = lerpf(-2.6f, -1.0f, u); ps->elbowR = -0.2f; ps->wpn = PI / 2; ps->lean = 0.25f * u; }
 		if (a->st == ES_STAGGER) { ps->lean = -0.45f; ps->armR[0] = 0.4f; ps->armL[0] = -0.4f; ps->headP = -0.45f; ps->kneeL = ps->kneeR = 0.4f; }
 	} break;
@@ -425,8 +431,10 @@ void anim_actor(Actor* a, Pose* out) {
 	enemyTarget(a, s, &tgt, dt);
 	if (fresh) s->cur = tgt;
 	int fast = a->st == ES_ACTIVE || a->st == ES_S1;
+	int rolling = a->type == A_UMBRA && a->st == ES_S1;
+	if (!rolling) s->cur.lean = wrapAngle(s->cur.lean); // nach der Rolle nicht zurueckdrehen
 	pose_blend(&s->cur, &tgt, 1 - expf(-dt * (fast ? 35 : 12)));
-	if (a->type == A_UMBRA && a->st == ES_S1) s->cur.lean = tgt.lean;
+	if (rolling) s->cur.lean = tgt.lean;
 	secondary(s, &s->cur, dt);
 	*out = s->cur;
 }
