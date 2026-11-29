@@ -24,7 +24,7 @@ typedef struct {
 	V3 tip, base;
 	unsigned light; float lightT;
 	V3 head, eruptP;
-	float erupt;
+	float erupt, recoil;
 } Actor;
 
 enum { PR_ARROW, PR_EARROW, PR_ORB, PR_BOMB, PR_FIRE, PR_WAVE, PR_HOOK, PR_BEAM };
@@ -56,8 +56,8 @@ typedef struct {
 	float t, hp, sta, staDelay, iframe, hurtT, parryT, walkPh, aimYaw, aimPitch, draw, charge, flash;
 	float blockT;
 	V3 hookP, hookTgt, tip, base, trail[12][2];
-	int rollAtk, lastWillUsed;
-	float regenT;
+	int rollAtk, lastWillUsed, drawn;
+	float regenT, sheatheT;
 	int ntrail;
 } Player;
 

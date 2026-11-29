@@ -43,6 +43,7 @@ typedef struct {
 extern Level g_lv;
 
 void lvl_load(int mapId);          // parsen + Meshes bauen
+extern void (*g_lvlProgress)(float); // Fortschritt beim Bauen (fuer den Ladebildschirm)
 void lvl_unload(void);
 Cell* lvl_cell(int cx, int cz);    // ausserhalb: Wand
 static inline int lvl_cx(float x) { return (int)floorf(x / CS); }

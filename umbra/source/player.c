@@ -45,7 +45,9 @@ int player_damage(float dmg, V3 from, int unblockable, float knock) {
 		} else {
 			p->sta = 0; p->staDelay = 1.0f;
 			dmg *= 0.6f;
-			game_msg("Deckung gebrochen!");
+			// Deckung gebrochen: Schild wird zur Seite geschlagen (Funken statt Text)
+			fx_spark(v3add(p->p, v3(sinf(p->yaw) * 0.5f, 1.1f, cosf(p->yaw) * 0.5f)), 18, 0xFFC080, 8);
+			fx_ring(v3add(p->p, v3(0, 0.1f, 0)), 1.6f, 0xFFB070);
 		}
 	}
 	p->hp -= dmg;
@@ -557,6 +559,20 @@ void player_update(float dt, const Input* in) {
 	case PS_REST: if (g.ui != UI_REST) { p->st = PS_MOVE; p->t = 0; } break;
 	}
 
+	// Schwert und Schild ziehen / wegstecken
+	{
+		int combat = p->st == PS_ATK || p->st == PS_CHARGE || p->st == PS_SPIN || p->st == PS_HEAVY || p->st == PS_RIPOSTE || p->blocking || (p->lock >= 0 && p->st == PS_MOVE);
+		int stowNow = p->sprint || p->st == PS_ROLL || p->st == PS_BOW || p->st == PS_THROW || p->st == PS_HOOKSHOT || p->st == PS_HOOKFLY || p->st == PS_REST || p->st == PS_OPEN;
+		if (stowNow) {
+			if (p->drawn) { p->drawn = 0; audio_play(SFX_BLOCK, 0.18f); }
+		} else if (combat) {
+			if (!p->drawn) { p->drawn = 1; audio_play(SFX_SWING, 0.35f); }
+			p->sheatheT = 3.5f;
+		} else if (p->drawn && p->st == PS_MOVE) {
+			p->sheatheT -= dt;
+			if (p->sheatheT <= 0) { p->drawn = 0; audio_play(SFX_BLOCK, 0.18f); }
+		}
+	}
 	// Physik
 	p->kv = v3scale(p->kv, fmaxf(0, 1 - dt * 7));
 	V3 np = v3mad(p->p, v3add(vel, p->kv), dt);

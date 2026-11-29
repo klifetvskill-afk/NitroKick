@@ -18,7 +18,8 @@ static ndspWaveBuf s_musicWave;
 
 static unsigned s_seed = 12345;
 static float noise(void) { s_seed = s_seed * 1103515245u + 12345u; return ((s_seed >> 16) & 0x7FFF) / 16384.0f - 1.0f; }
-static float midi(float n) { return 440.0f * powf(2.0f, (n - 69) / 12.0f); }
+static float s_midiTab[128], s_sinTab[1024];
+static float midi(float n) { return s_midiTab[(int)n & 127]; }
 static float tri(float ph) { float f = ph - floorf(ph); return fabsf(f * 4 - 2) - 1; }
 static float saw(float ph) { float f = ph - floorf(ph); return f * 2 - 1; }
 
@@ -171,7 +172,18 @@ static const int melDungeon[32] = { 81, 0, 0, 0, 0, 0, 80, 0, 0, 0, 0, 0, 0, 0, 
 static const int melBoss[32] = { 69, 72, 76, 72, 69, 72, 76, 77, 76, 72, 69, 72, 68, 71, 76, 71, 69, 72, 76, 79, 77, 76, 74, 72, 70, 74, 77, 74, 68, 71, 74, 76 };
 static const int melFinal[32] = { 76, 0, 72, 0, 69, 0, 68, 0, 69, 72, 76, 81, 80, 0, 0, 0, 77, 0, 74, 0, 70, 0, 69, 0, 68, 71, 74, 77, 76, 0, 0, 0 };
 
-static void genMusic(int track) {
+// Musik wird stueckweise erzeugt (audio_update pro Bild), damit nichts haengt
+typedef struct {
+	int active, track, i, n, dpos, dlen, lastNote;
+	Song s;
+	float spb, phB, phP[3], phP2[3], phL, lp, hp, padLp, noteT;
+} MusGen;
+static MusGen G;
+static float s_delay[RATE / 2];
+static inline float fsin(float ph) { float f = ph - floorf(ph); return s_sinTab[(int)(f * 1024) & 1023]; }
+static inline float mfreq(int n) { return s_midiTab[n & 127]; }
+
+static void genMusicStart(int track) {
 	Song s;
 	switch (track) {
 	case MUS_TITLE: s = (Song){ 64, 8, chMinor, melTitle, 32, 0, 0.12f, 0.10f, 0 }; break;
@@ -180,84 +192,87 @@ static void genMusic(int track) {
 	case MUS_BOSS: s = (Song){ 138, 8, chBoss, melBoss, 32, 2, 0.06f, 0.09f, 0 }; break;
 	default: s = (Song){ 120, 8, chBoss, melFinal, 32, 1, 0.08f, 0.10f, 0 }; break;
 	}
-	float spb = 60.0f / s.bpm;
-	int n = (int)(RATE * spb * 4 * s.bars);
-	if (n > s_musicCap) {
+	memset(&G, 0, sizeof(G));
+	G.s = s; G.track = track;
+	G.spb = 60.0f / s.bpm;
+	G.n = (int)(RATE * G.spb * 4 * s.bars);
+	if (G.n > s_musicCap) {
 		if (s_music) linearFree(s_music);
-		s_music = (s16*)linearAlloc(n * sizeof(s16));
-		s_musicCap = s_music ? n : 0;
+		s_music = (s16*)linearAlloc(G.n * sizeof(s16));
+		s_musicCap = s_music ? G.n : 0;
 		if (!s_music) return;
 	}
-	float phB = 0, phP[3] = { 0, 0, 0 }, phP2[3] = { 0, 0, 0 }, phL = 0, lp = 0, hp = 0, padLp = 0, echoBuf = 0;
-	static float delay[RATE / 2];
-	memset(delay, 0, sizeof(delay));
-	int dpos = 0;
-	int lastNote = -1; float noteT = 0;
-	for (int i = 0; i < n; i++) {
-		float t = (float)i / RATE;
+	memset(s_delay, 0, sizeof(s_delay));
+	G.dlen = (int)(RATE * G.spb * 0.75f > RATE / 2 - 1 ? RATE / 2 - 1 : RATE * G.spb * 0.75f);
+	G.lastNote = -1;
+	G.active = 1;
+}
+
+static void genMusicStep(int count) {
+	Song* s = &G.s;
+	int end = G.i + count; if (end > G.n) end = G.n;
+	float spb = G.spb, invR = 1.0f / RATE;
+	for (int i = G.i; i < end; i++) {
+		float t = (float)i * invR;
 		float beat = t / spb;
-		int bar = (int)(beat / 4) % s.bars;
-		float inBeat = fmodf(beat, 1.0f), in8 = fmodf(beat * 2, 1.0f);
-		const int* c = s.ch[bar];
+		int bar = (int)(beat * 0.25f) % s->bars;
+		float inBeat = beat - floorf(beat), b2 = beat * 2, in8 = b2 - floorf(b2);
+		const int* c = s->ch[bar];
 		float v = 0;
 		// Flaechenklang (zwei verstimmte Saegezaehne, gefiltert)
 		float pad = 0;
 		for (int k = 0; k < 3; k++) {
-			phP[k] += midi(c[k]) / RATE; phP2[k] += midi(c[k]) * 1.006f / RATE;
-			pad += saw(phP[k]) + saw(phP2[k]);
+			float f = mfreq(c[k]) * invR;
+			G.phP[k] += f; G.phP2[k] += f * 1.006f;
+			pad += saw(G.phP[k]) + saw(G.phP2[k]);
 		}
-		padLp += (pad - padLp) * 0.04f;
-		float barPos = fmodf(beat / 4, 1.0f);
-		v += padLp * s.pad * (0.7f + 0.3f * sinf(barPos * 3.14f));
+		G.padLp += (pad - G.padLp) * 0.04f;
+		float barPos = beat * 0.25f - floorf(beat * 0.25f);
+		v += G.padLp * s->pad * (0.7f + 0.3f * fsin(barPos * 0.5f));
 		// Bass
-		if (s.drums) {
-			int b8 = (int)(beat * 2) & 1;
-			phB += midi(c[0] - 12 + (b8 && s.drums == 2 ? 12 : 0)) / RATE;
-			v += saw(phB) * 0.18f * (1 - in8 * 0.7f);
+		if (s->drums) {
+			int b8 = (int)b2 & 1;
+			G.phB += mfreq(c[0] - 12 + (b8 && s->drums == 2 ? 12 : 0)) * invR;
+			v += saw(G.phB) * 0.18f * (1 - in8 * 0.7f);
 		} else {
-			phB += midi(c[0] - 12) / RATE;
-			v += sinf(phB * 6.283f) * 0.16f;
+			G.phB += mfreq(c[0] - 12) * invR;
+			v += fsin(G.phB) * 0.16f;
 		}
-		// Melodie: Glocke / Klavier-artig mit Abklingen
-		int li = ((int)(beat * 2)) % s.melLen;
-		int ln = s.mel[li];
-		if (ln && li != lastNote) { lastNote = li; noteT = 0; phL = 0; }
-		if (!ln && li != lastNote) lastNote = li;
-		noteT += 1.0f / RATE;
-		if (s.mel[lastNote >= 0 ? lastNote : 0]) {
-			int nn = s.mel[lastNote];
-			phL += midi(nn) / RATE;
-			float env = expf(-noteT * (s.drums ? 6 : 2.2f));
-			v += (sinf(phL * 6.283f) + 0.35f * sinf(phL * 6.283f * 2.01f) + 0.12f * sinf(phL * 6.283f * 3.98f)) * s.bell * env;
+		// Melodie: Glocke mit Abklingen
+		int li = ((int)b2) % s->melLen;
+		int ln = s->mel[li];
+		if (ln && li != G.lastNote) { G.lastNote = li; G.noteT = 0; G.phL = 0; }
+		if (!ln && li != G.lastNote) G.lastNote = li;
+		G.noteT += invR;
+		if (s->mel[G.lastNote >= 0 ? G.lastNote : 0]) {
+			int nn = s->mel[G.lastNote];
+			G.phL += mfreq(nn) * invR;
+			float env = expf(-G.noteT * (s->drums ? 6 : 2.2f));
+			v += (fsin(G.phL) + 0.35f * fsin(G.phL * 2.01f) + 0.12f * fsin(G.phL * 3.98f)) * s->bell * env;
 		}
 		// Schlagzeug
-		float nz = noise();
-		hp = nz - lp; lp += (nz - lp) * 0.5f;
-		if (s.drums) {
-			if (inBeat < 0.3f) { float kt = inBeat * spb; v += sinf(6.283f * (50 + 110 * expf(-kt * 30)) * kt) * expf(-kt * 12) * 0.45f; }
+		if (s->drums) {
+			float nz = noise();
+			G.hp = nz - G.lp; G.lp += (nz - G.lp) * 0.5f;
+			if (inBeat < 0.3f) { float kt = inBeat * spb; v += fsin((50 + 110 * expf(-kt * 30)) * kt) * expf(-kt * 12) * 0.45f; }
 			int bn = (int)beat % 4;
 			if ((bn == 1 || bn == 3) && inBeat < 0.4f) v += nz * expf(-inBeat * spb * 16) * 0.2f;
-			if ((int)(beat * 2) & 1) v += hp * expf(-in8 * spb * 0.5f * 50) * 0.08f;
-		} else if (s.root == 0 && inBeat < 0.02f && ((int)beat % 8) == 0) {
-			// tiefer, ferner Schlag
+			if ((int)b2 & 1) v += G.hp * expf(-in8 * spb * 0.5f * 50) * 0.08f;
 		}
 		// Hall (einfaches Echo)
-		float d = delay[dpos];
-		echoBuf = v + d * 0.35f;
-		delay[dpos] = echoBuf;
-		dpos = (dpos + 1) % (int)(RATE * spb * 0.75f > RATE / 2 - 1 ? RATE / 2 - 1 : RATE * spb * 0.75f);
+		float d = s_delay[G.dpos];
+		s_delay[G.dpos] = v + d * 0.35f;
+		G.dpos = (G.dpos + 1) % G.dlen;
 		v = v + d * 0.3f;
 		v = v > 1 ? 1 : (v < -1 ? -1 : v);
 		s_music[i] = (s16)(v * 21000);
 	}
-	DSP_FlushDataCache(s_music, n * sizeof(s16));
-	memset(&s_musicWave, 0, sizeof(s_musicWave));
-	s_musicWave.data_vaddr = s_music;
-	s_musicWave.nsamples = n;
-	s_musicWave.looping = true;
+	G.i = end;
 }
 
 void audio_init(void) {
+	for (int i = 0; i < 128; i++) s_midiTab[i] = 440.0f * powf(2.0f, (i - 69) / 12.0f);
+	for (int i = 0; i < 1024; i++) s_sinTab[i] = sinf(i * 6.2831853f / 1024);
 	if (R_FAILED(ndspInit())) { s_ok = 0; return; }
 	s_ok = 1;
 	ndspSetOutputMode(NDSP_OUTPUT_STEREO);
@@ -316,14 +331,27 @@ void audio_play(int id, float vol) {
 
 void audio_music(int track) {
 	if (!s_ok) { s_track = track; return; }
-	if (track == s_track && (s_playing || !s_enabled)) return;
+	if (track == s_track && (s_playing || G.active || !s_enabled)) return;
 	if (s_playing) { ndspChnWaveBufClear(MUSIC_CH); s_playing = 0; }
+	G.active = 0;
 	s_track = track;
 	if (track == MUS_NONE || !s_enabled) return;
-	// warten, bis der Kanal frei ist, dann neu erzeugen
+	// warten, bis der Kanal den alten Puffer freigegeben hat, dann stueckweise neu erzeugen
 	while (ndspChnIsPlaying(MUSIC_CH)) svcSleepThread(1000000);
-	genMusic(track);
-	if (!s_music) return;
+	genMusicStart(track);
+}
+
+// pro Bild aufrufen: erzeugt ein Stueck Musik und startet sie, sobald sie fertig ist
+void audio_update(void) {
+	if (!s_ok || !G.active || !s_music) return;
+	genMusicStep(4000);
+	if (G.i < G.n) return;
+	G.active = 0;
+	DSP_FlushDataCache(s_music, G.n * sizeof(s16));
+	memset(&s_musicWave, 0, sizeof(s_musicWave));
+	s_musicWave.data_vaddr = s_music;
+	s_musicWave.nsamples = G.n;
+	s_musicWave.looping = true;
 	float mix[12] = { 0 };
 	mix[0] = mix[1] = 0.5f;
 	ndspChnSetMix(MUSIC_CH, mix);

@@ -253,10 +253,10 @@ static float cellTop(int cx, int cz) {
 	}
 }
 
-static int occluded(V3 a, V3 b) {
+static int occludedStep(V3 a, V3 b, float stepLen) {
 	V3 d = v3sub(b, a);
 	float len = v3len(d);
-	int steps = (int)(len / 0.6f);
+	int steps = (int)(len / stepLen);
 	for (int i = 1; i < steps; i++) {
 		V3 q = v3mad(a, d, (float)i / steps);
 		int cx = lvl_cx(q.x), cz = lvl_cx(q.z);
@@ -266,14 +266,45 @@ static int occluded(V3 a, V3 b) {
 	}
 	return 0;
 }
+static int occluded(V3 a, V3 b) { return occludedStep(a, b, 0.8f); }
 
+// Beschleunigung beim Backen: gemeinsame Ecken nur einmal rechnen (Zwischenspeicher),
+// kleine Deko-Teile mit einem Lichtwert pro Teil (s_fixed)
+#define BAKE_CACHE (1 << 15)
+typedef struct { int kx, ky, kz, kn; float r, g, b; } BakeEntry;
+static BakeEntry* s_cache;
+static int s_fixed;
+static float s_fr, s_fg, s_fb;
+static void bakeLightRaw(V3 p, V3 n, float ao, float* lr, float* lg, float* lb);
 static void bakeLight(V3 p, V3 n, float ao, float* lr, float* lg, float* lb) {
+	if (s_fixed) {
+		float k = (0.78f + 0.22f * clampf(n.y, -0.5f, 1)) * ao;
+		*lr = s_fr * k; *lg = s_fg * k; *lb = s_fb * k;
+		return;
+	}
+	if (!s_cache) { bakeLightRaw(p, n, ao, lr, lg, lb); return; }
+	int kx = (int)floorf(p.x * 16), ky = (int)floorf(p.y * 16), kz = (int)floorf(p.z * 16);
+	int kn = ((int)(n.x * 4 + 4) * 81 + (int)(n.y * 4 + 4) * 9 + (int)(n.z * 4 + 4)) * 64 + (int)(ao * 32);
+	unsigned h = ((unsigned)kx * 73856093u) ^ ((unsigned)ky * 19349663u) ^ ((unsigned)kz * 83492791u) ^ ((unsigned)kn * 2654435761u);
+	BakeEntry* e = &s_cache[h & (BAKE_CACHE - 1)];
+	if (e->kn == kn && e->kx == kx && e->ky == ky && e->kz == kz) { *lr = e->r; *lg = e->g; *lb = e->b; return; }
+	bakeLightRaw(p, n, ao, lr, lg, lb);
+	e->kx = kx; e->ky = ky; e->kz = kz; e->kn = kn; e->r = *lr; e->g = *lg; e->b = *lb;
+}
+static void fixLightAt(V3 p) {
+	s_fixed = 0;
+	bakeLight(p, v3(0, 1, 0), 1, &s_fr, &s_fg, &s_fb);
+	s_fixed = 1;
+}
+static void unfixLight(void) { s_fixed = 0; }
+
+static void bakeLightRaw(V3 p, V3 n, float ao, float* lr, float* lg, float* lb) {
 	float r = s_ambR * ao, g = s_ambG * ao, b = s_ambB * ao;
 	float nd = v3dot(n, s_sunDir);
 	if (nd > 0 && (s_sunR + s_sunG + s_sunB) > 0) {
 		V3 a = v3mad(p, n, 0.15f);
-		V3 e = v3mad(a, s_sunDir, 26);
-		float sh = occluded(a, e) ? 0.15f : 1;
+		V3 e = v3mad(a, s_sunDir, 20);
+		float sh = occludedStep(a, e, 1.0f) ? 0.15f : 1;
 		r += s_sunR * nd * sh; g += s_sunG * nd * sh; b += s_sunB * nd * sh;
 	}
 	for (int i = 0; i < g_lv.nlights; i++) {
@@ -296,7 +327,7 @@ static void bakeLight(V3 p, V3 n, float ao, float* lr, float* lg, float* lb) {
 
 unsigned lvl_light_at(V3 p) {
 	float r, g, b;
-	bakeLight(v3add(p, v3(0, 1, 0)), v3norm(v3(s_sunDir.x, 0.6f, s_sunDir.z)), 1, &r, &g, &b);
+	bakeLightRaw(v3add(p, v3(0, 1, 0)), v3norm(v3(s_sunDir.x, 0.6f, s_sunDir.z)), 1, &r, &g, &b);
 	return col_rgb(fminf(1, r * 1.15f + 0.2f), fminf(1, g * 1.15f + 0.2f), fminf(1, b * 1.15f + 0.22f));
 }
 
@@ -344,6 +375,7 @@ static unsigned varTint(unsigned base, int x, int z, float amt) {
 }
 
 static void treeModel(Mesh* m, V3 c, int x, int z, int dead) {
+	fixLightAt(v3add(c, v3(0, 2.5f, 0)));
 	float s = 0.85f + 0.4f * hsh(x, z, 3);
 	float ang = hsh(x, z, 4) * PI;
 	float amb = 0.75f;
@@ -369,7 +401,7 @@ static void treeModel(Mesh* m, V3 c, int x, int z, int dead) {
 		bakeLight(v3(v->x, v->y, v->z), v3(v->nx, v->ny, v->nz), amb, &r, &g, &b);
 		v->r *= r; v->g *= g; v->b *= b;
 	}
-	if (dead) { g_meshTile = TX_WHITE; return; }
+	if (dead) { g_meshTile = TX_WHITE; unfixLight(); return; }
 	// Krone: gekreuzte, alpha-getestete Blattflaechen in drei Etagen
 	g_meshTile = TX_LEAVES;
 	for (int lvl = 0; lvl < 2; lvl++) {
@@ -391,6 +423,7 @@ static void treeModel(Mesh* m, V3 c, int x, int z, int dead) {
 		quadB(m, q[0], q[1], q[2], q[3], v3(0, 1, 0), ao, 0xFFFFFF, TX_LEAVES, 0, 1);
 	}
 	g_meshTile = TX_WHITE;
+	unfixLight();
 }
 
 static void bakeRange(Mesh* m, int from, float ao) {
@@ -404,6 +437,7 @@ static void bakeRange(Mesh* m, int from, float ao) {
 
 static void propModel(Mesh* m, Cell* c, int x, int z) {
 	V3 ctr = v3((x + 0.5f) * CS, c->lvl * LVLH, (z + 0.5f) * CS);
+	if (c->type != C_TREE) fixLightAt(v3add(ctr, v3(0, 1.0f, 0)));
 	int t0 = m->n;
 	const Theme* th = g_lv.th;
 	if (c->type == C_TREE) {
@@ -430,23 +464,44 @@ static void propModel(Mesh* m, Cell* c, int x, int z) {
 	g_meshUVScale = 1;
 	g_meshTile = TX_WHITE;
 	bakeRange(m, t0, 0.9f);
+	unfixLight();
 }
 
 static void grassTufts(Mesh* m, Cell* c, int x, int z) {
-	int n = hsh(x, z, 21) < 0.55f ? 1 + (int)(hsh(x, z, 22) * 3) : 0;
+	// feine Halme: schmale Dreiecke mit Farbverlauf (dunkel unten, hell oben), leicht gebogen
+	int n = hsh(x, z, 21) < 0.62f ? 1 + (int)(hsh(x, z, 22) * 2.4f) : 0;
+	if (!n) return;
+	fixLightAt(v3((x + 0.5f) * CS, c->lvl * LVLH + 0.4f, (z + 0.5f) * CS));
+	float u, v; tile_uv(TX_WHITE, 0.5f, 0.5f, &u, &v);
 	for (int i = 0; i < n; i++) {
-		float fx = 0.2f + 0.6f * hsh(x * 3 + i, z, 23), fz = 0.2f + 0.6f * hsh(x, z * 3 + i, 24);
+		float fx = 0.15f + 0.7f * hsh(x * 3 + i, z, 23), fz = 0.15f + 0.7f * hsh(x, z * 3 + i, 24);
 		float px = (x + fx) * CS, pz = (z + fz) * CS;
-		float py = bilerp(c->c, fx, fz);
-		float a = hsh(x + i, z, 25) * PI, s = 0.5f + 0.35f * hsh(x, z + i, 26);
-		for (int k = 0; k < 2; k++) {
-			float aa = a + k * PI / 2, dx = cosf(aa) * s, dz = sinf(aa) * s;
-			V3 p0 = v3(px - dx, py - 0.05f, pz - dz), p1 = v3(px + dx, py - 0.05f, pz + dz);
-			V3 p2 = v3(p1.x, py + s * 0.9f, p1.z), p3 = v3(p0.x, py + s * 0.9f, p0.z);
-			float ao[4] = { 0.6f, 0.6f, 1, 1 };
-			quadB(m, p0, p1, p2, p3, v3(0, 1, 0), ao, 0xB8E090, TX_LEAVES, 0, 0.5f);
+		float py = bilerp(c->c, fx, fz) - 0.02f;
+		float dry = hsh(x + i, z, 27);
+		int blades = 5 + (int)(hsh(x, z + i, 28) * 3);
+		for (int k = 0; k < blades; k++) {
+			float a = hsh(x * 7 + k, z * 5 + i, 25) * 2 * PI;
+			float r0 = 0.05f + 0.1f * hsh(x + k, z + i, 29);
+			float hgt = 0.22f + 0.3f * hsh(x + i * 3, z + k, 26);
+			float w = 0.022f + 0.012f * hsh(k, x + z, 30);
+			V3 base = v3(px + cosf(a) * r0, py, pz + sinf(a) * r0);
+			V3 out = v3(cosf(a), 0, sinf(a));
+			V3 side = v3(-sinf(a + 0.7f), 0, cosf(a + 0.7f));
+			V3 tip = v3add(base, v3(out.x * hgt * 0.45f, hgt, out.z * hgt * 0.45f));
+			V3 mid = v3add(base, v3(out.x * hgt * 0.12f, hgt * 0.55f, out.z * hgt * 0.12f));
+			unsigned cb = col_mix(0x2A4418, 0x3A4A20, dry), cm = col_mix(0x4E7A2A, 0x7A7A3A, dry), ct = col_mix(0x9CC860, 0xC8C070, dry);
+			float lr, lg, lb;
+			bakeLight(base, v3(0, 1, 0), 1, &lr, &lg, &lb);
+			unsigned B = col_rgb(colR(cb) * lr, colG(cb) * lg, colB(cb) * lb), M = col_rgb(colR(cm) * lr, colG(cm) * lg, colB(cm) * lb), T = col_rgb(colR(ct) * lr, colG(ct) * lg, colB(ct) * lb);
+			V3 nn = v3(0, 1, 0);
+			V3 b0 = v3sub(base, v3scale(side, w)), b1 = v3add(base, v3scale(side, w));
+			V3 m0 = v3sub(mid, v3scale(side, w * 0.7f)), m1 = v3add(mid, v3scale(side, w * 0.7f));
+			mesh_vert_uv(m, b0, nn, B, 1, u, v); mesh_vert_uv(m, b1, nn, B, 1, u, v); mesh_vert_uv(m, m1, nn, M, 1, u, v);
+			mesh_vert_uv(m, b0, nn, B, 1, u, v); mesh_vert_uv(m, m1, nn, M, 1, u, v); mesh_vert_uv(m, m0, nn, M, 1, u, v);
+			mesh_vert_uv(m, m0, nn, M, 1, u, v); mesh_vert_uv(m, m1, nn, M, 1, u, v); mesh_vert_uv(m, tip, nn, T, 1, u, v);
 		}
 	}
+	unfixLight();
 }
 
 
@@ -559,6 +614,7 @@ static void collectSconces(void) {
 
 static void sconceModel(Mesh* m, V3 p, V3 n) {
 	Mesh t; mesh_init(&t);
+	fixLightAt(p);
 	g_meshTile = TX_METAL;
 	V3 wall = v3mad(p, n, -0.32f);
 	mesh_capsule(&t, v3(wall.x, wall.y - 0.35f, wall.z), v3(p.x, p.y - 0.25f, p.z), 0.025f, 0.02f, 5, 0x3A3A40);
@@ -570,6 +626,7 @@ static void sconceModel(Mesh* m, V3 p, V3 n) {
 	g_meshTile = TX_WHITE;
 	appendBaked(m, &t, NULL, 0.9f);
 	mesh_free(&t);
+	unfixLight();
 }
 
 // Deko je Gebiet auf einer Bodenzelle
@@ -586,6 +643,7 @@ static void decorCell(Mesh* m, Cell* c, int x, int z, const Theme* th) {
 	V3 atWall = v3mad(ctr, wn, CS * 0.5f - 0.02f);               // Wandflaeche (Mitte der Kante)
 	Mesh t; mesh_init(&t);
 	int id = g_lv.id;
+	fixLightAt(v3add(ctr, v3(0, 0.6f, 0)));
 	if (id == MAP_FOREST || (id == MAP_OVER && c->ch == '.')) {
 		if (id == MAP_FOREST && wk >= 0 && h1 < 0.5f) {
 			// Ranken haengen von der Mauerkrone
@@ -753,6 +811,7 @@ static void decorCell(Mesh* m, Cell* c, int x, int z, const Theme* th) {
 	}
 	mesh_free(&t);
 	g_meshTile = TX_WHITE; g_meshUVScale = 1;
+	unfixLight();
 }
 
 static void buildChunk(int chx, int chz) {
@@ -902,7 +961,15 @@ void lvl_unload(void) {
 	g_lv.built = 0;
 }
 
+void (*g_lvlProgress)(float) = 0;
+
 void lvl_load(int mapId) {
+	if (g_lv.built && g_lv.id == mapId) {
+		// gleiche Karte: Meshes behalten, nur das Raster neu (Tueren, Bloecke ... kommen aus dem Spielstand)
+		parse(g_lv.def);
+		computeHeights();
+		return;
+	}
 	lvl_unload();
 	g_lv.id = mapId;
 	g_lv.def = &g_maps[mapId];
@@ -915,10 +982,16 @@ void lvl_load(int mapId) {
 	computeHeights();
 	collectSconces();
 	collectLights();
-	for (int cz = 0; cz < NCH; cz++)
+	s_cache = (BakeEntry*)calloc(BAKE_CACHE, sizeof(BakeEntry));
+	if (s_cache) for (int i = 0; i < BAKE_CACHE; i++) s_cache[i].kn = -1;
+	int rows = (g_lv.h + CHUNK - 1) / CHUNK;
+	for (int cz = 0; cz < NCH; cz++) {
 		for (int cx = 0; cx < NCH; cx++) {
 			if (cx * CHUNK >= g_lv.w || cz * CHUNK >= g_lv.h) { mesh_init(&g_lv.chunk[cz * NCH + cx]); mesh_init(&g_lv.water[cz * NCH + cx]); mesh_init(&g_lv.lava[cz * NCH + cx]); mesh_init(&g_lv.detail[cz * NCH + cx]); continue; }
 			buildChunk(cx, cz);
 		}
+		if (g_lvlProgress && cz < rows) g_lvlProgress((float)(cz + 1) / rows);
+	}
+	free(s_cache); s_cache = NULL;
 	g_lv.built = 1;
 }
