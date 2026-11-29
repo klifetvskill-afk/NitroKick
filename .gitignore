@@ -5,3 +5,6 @@ build/
 *.smdh
 *.map
 pc/*.ppm
+umbra/pc/sim
+umbra/pc/simf
+umbra/pc/shots
