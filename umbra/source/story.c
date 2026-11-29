@@ -53,7 +53,7 @@ int story_wake(const char** lines, int* speakers) {
 const char* story_enemy_tip(int type) {
 	switch (type) {
 	case A_HUSK: return "Ein Hohlwicht! Langsam, aber er schlägt fest zu. Ausweichen, dann zuschlagen!";
-	case A_HOUND: return "Schattenhunde springen dich an. Halt den Schild hoch (R) oder roll zur Seite!";
+	case A_HOUND: return "Schattenhunde springen dich an. Schild hoch (R) oder anvisieren (L) und mit A zur Seite rollen!";
 	case A_ARCHER: return "Ein Knochenschütze! Lauf im Zickzack auf ihn zu, aus der Nähe ist er schwach.";
 	case A_KNIGHT: return "Ein Steinwächter. Sein Schild blockt alles von vorn. Schwere Schläge (ZR) oder Wirbel!";
 	case A_WISP: return "Ein Irrlicht! Es explodiert, wenn es dir zu nahe kommt. Schnell zuschlagen!";

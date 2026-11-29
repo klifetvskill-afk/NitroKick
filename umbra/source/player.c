@@ -163,15 +163,31 @@ static void startAttack(int combo) {
 
 static void startRoll(V3 dir) {
 	Player* p = &g.pl;
+	int kind = RK_ROLL;
+	if (p->lock >= 0 && v3len(dir) >= 0.3f) {
+		// anvisiert: Richtung relativ zum Ziel entscheidet (vorn: Sprung, hinten: Salto, seitlich: Rolle)
+		V3 to = v3sub(g.act[p->lock].p, p->p); to.y = 0;
+		if (v3len(to) > 0.01f) {
+			to = v3norm(to);
+			V3 d = v3norm(dir);
+			float fw = v3dot(d, to), sd = d.z * to.x - d.x * to.z; // sd > 0: nach rechts
+			kind = fw > 0.7f ? RK_HOP : (fw < -0.7f ? RK_FLIP : (sd > 0 ? RK_RIGHT : RK_LEFT));
+		}
+	}
 	if (v3len(dir) < 0.2f) dir = v3(sinf(p->yaw), 0, cosf(p->yaw));
 	dir = v3norm(dir);
-	p->st = PS_ROLL; p->t = 0;
+	p->st = PS_ROLL; p->t = 0; p->rollKind = kind;
 	p->kv = v3(0, 0, 0);
-	p->aimYaw = atan2f(dir.x, dir.z); // Rollrichtung
-	p->yaw = p->aimYaw;
+	p->aimYaw = atan2f(dir.x, dir.z); // Bewegungsrichtung
+	if (kind == RK_ROLL) p->yaw = p->aimYaw; // anvisiert bleibt der Blick beim Ziel
 	p->sta -= game_skill(SK_DODGE) ? 12 : 18; p->staDelay = 0.55f;
-	audio_play(SFX_ROLL, 0.6f);
-	{ static int k; if ((++k & 1) == 0) audio_play(SFX_V_ROLL, 0.6f); }
+	if (kind == RK_HOP || kind == RK_FLIP) {
+		audio_play(SFX_SWING, 0.35f);
+		audio_play(SFX_V_ROLL, 0.65f);
+	} else {
+		audio_play(SFX_ROLL, 0.6f);
+		static int k; if ((++k & 1) == 0) audio_play(SFX_V_ROLL, 0.6f);
+	}
 }
 
 static int riposteCandidate(void) {
@@ -361,10 +377,25 @@ void player_update(float dt, const Input* in) {
 		} else if (in->down & IN_Y) useItem();
 	} break;
 	case PS_ROLL: {
-		float T = 0.58f;
+		int k = p->rollKind;
+		// Dauer, Tempo und Unverwundbarkeit je Bewegung (Sprung/Salto: Absprung, Flug, Landung)
+		float T, sp, i0, i1, t = p->t;
+		if (k == RK_HOP) { T = 0.55f; sp = t < 0.08f ? 1.5f : (t < 0.42f ? 7.2f : 1.0f); i0 = 0.08f; i1 = 0.36f; }
+		else if (k == RK_FLIP) { T = 0.62f; sp = t < 0.08f ? 0.8f : (t < 0.46f ? 6.2f : 0.8f); i0 = 0.06f; i1 = 0.4f; }
+		else if (k == RK_ROLL) { T = 0.58f; sp = t < 0.4f ? 7.4f : 2.4f; i0 = 0.03f; i1 = 0.4f; }
+		else { T = 0.55f; sp = t < 0.38f ? 6.8f : 2.0f; i0 = 0.03f; i1 = 0.38f; }
+		if (game_skill(SK_DODGE)) i1 += 0.07f;
 		V3 d = v3(sinf(p->aimYaw), 0, cosf(p->aimYaw));
-		vel = v3scale(d, p->t < 0.4f ? 7.4f : 2.4f);
-		p->iframe = (p->t > 0.03f && p->t < (game_skill(SK_DODGE) ? 0.47f : 0.4f)) ? 0.02f : p->iframe;
+		vel = v3scale(d, sp);
+		p->iframe = (t > i0 && t < i1) ? 0.02f : p->iframe;
+		if (k != RK_ROLL && p->lock >= 0) p->yaw = turnTo(p->yaw, yawTo(p->p, g.act[p->lock].p), dt * 12);
+		if (k == RK_HOP || k == RK_FLIP) {
+			// Staub beim Absprung, Staub und Schritt bei der Landung
+			float tl = k == RK_HOP ? 0.42f : 0.46f;
+			unsigned dc = g_lv.th->outdoor ? 0x8A7A60 : (g_lv.id == MAP_ASH ? 0x3A3030 : 0x6A6870);
+			if (t - dt < 0.08f && t >= 0.08f) fx_smoke(v3add(p->p, v3(0, 0.08f, 0)), 3, dc, 0.35f);
+			if (t - dt < tl && t >= tl) { fx_smoke(v3add(p->p, v3(0, 0.08f, 0)), 5, dc, 0.45f); audio_play(SFX_STEP, 0.7f); }
+		}
 		if (in->down & IN_B) p->buffered = 1;
 		if (p->t >= T) {
 			p->st = PS_MOVE; p->t = 0;
@@ -562,7 +593,7 @@ void player_update(float dt, const Input* in) {
 	// Schwert und Schild ziehen / wegstecken
 	{
 		int combat = p->st == PS_ATK || p->st == PS_CHARGE || p->st == PS_SPIN || p->st == PS_HEAVY || p->st == PS_RIPOSTE || p->blocking || (p->lock >= 0 && p->st == PS_MOVE);
-		int stowNow = p->sprint || p->st == PS_ROLL || p->st == PS_BOW || p->st == PS_THROW || p->st == PS_HOOKSHOT || p->st == PS_HOOKFLY || p->st == PS_REST || p->st == PS_OPEN;
+		int stowNow = p->sprint || (p->st == PS_ROLL && p->rollKind == RK_ROLL) || p->st == PS_BOW || p->st == PS_THROW || p->st == PS_HOOKSHOT || p->st == PS_HOOKFLY || p->st == PS_REST || p->st == PS_OPEN;
 		if (stowNow) {
 			if (p->drawn) { p->drawn = 0; audio_play(SFX_BLOCK, 0.18f); }
 		} else if (combat) {
@@ -598,7 +629,7 @@ void player_update(float dt, const Input* in) {
 	{
 		static float dustT;
 		int sprintingNow = p->sprint && p->onGround;
-		if ((sprintingNow || (p->st == PS_ROLL && p->t < 0.4f)) && (dustT -= dt) <= 0) {
+		if ((sprintingNow || (p->st == PS_ROLL && p->rollKind <= RK_RIGHT && p->t < 0.4f)) && (dustT -= dt) <= 0) {
 			dustT = p->st == PS_ROLL ? 0.08f : 0.22f;
 			unsigned dc = g_lv.th->outdoor ? 0x8A7A60 : (g_lv.id == MAP_ASH ? 0x3A3030 : 0x6A6870);
 			fx_new(PT_SMOKE, v3add(p->p, v3(frs2() * 0.2f, 0.1f, frs2() * 0.2f)), v3(frs2() * 0.4f, 0.4f, frs2() * 0.4f), dc, 0.35f, 0.7f, 0, -0.2f);

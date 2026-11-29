@@ -848,9 +848,10 @@ void hum_draw(int model, const Pose* ps, V3 pos, float yaw, float scale, unsigne
 	unsigned glow = h->glowCol;
 	s_glowN = 0;
 	M4 root = m4trsY(pos, yaw, scale);
-	M4 t = m4translate(0, h->hipH + ps->bob, 0);
+	M4 t = m4translate(0, h->hipH + ps->bob + ps->piv, ps->pivZ);
 	M4 r = rotYXZ(ps->twist * 0.5f, ps->lean, ps->roll);
 	M4 pel = m4mul3(&root, &t, &r);
+	if (ps->piv != 0 || ps->pivZ != 0) { M4 back = m4translate(0, -ps->piv, -ps->pivZ); pel = m4mul(&pel, &back); }
 	drawP(&h->pelvis, &pel, tint, alpha, glow);
 	t = m4translate(0, h->spineY, 0);
 	r = rotYXZ(ps->chestT + ps->twist * 0.5f, ps->chestP, ps->chestR);
